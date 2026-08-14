@@ -111,6 +111,16 @@ async function main() {
     await wait(50);
     r.boss = { active: g.bossActive ? g.bossActive.name : null, hp: g.bossActive ? g.bossActive.hp : 0 };
 
+    // 新武器系统：地雷 / 无人机 / 激光
+    T.acquireWeapon("mine");
+    T.acquireWeapon("drone");
+    T.acquireWeapon("laser");
+    await wait(100);
+    g.autoTimers.mine = 0.01;
+    g.autoTimers.laser = 0.01;
+    await wait(250);
+    r.newWeapons = { mines: g.mines.length, drones: g.drones.length, lasers: g.lasers.length };
+
     return r;
   });
 
@@ -169,8 +179,11 @@ async function main() {
   if (summary.evolved.pistolEvolved !== true) failed.push("evolution apply");
   if (summary.kill.kills < 1) failed.push("kill");
   if (summary.boss.active !== "巨型丧尸王") failed.push("boss");
-  if (summary.ui.weaponCards !== 12) failed.push("weapon cards");
-  if (summary.ui.lockedWeapons !== 6) failed.push("locked weapons");
+  if (summary.ui.weaponCards !== 15) failed.push("weapon cards");
+  if (summary.ui.lockedWeapons !== 9) failed.push("locked weapons");
+  if (summary.newWeapons.mines < 1) failed.push("mines");
+  if (summary.newWeapons.drones < 1) failed.push("drones");
+  if (summary.newWeapons.lasers < 1) failed.push("lasers");
   if (summary.ui.talentCards !== 8) failed.push("talent cards");
   if (summary.ui.achCards !== 8) failed.push("achievement cards");
   if (summary.ui.charCards !== 5) failed.push("char cards");

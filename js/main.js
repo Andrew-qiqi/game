@@ -166,6 +166,9 @@
     bullets: [],
     projectiles: [],
     autoProjectiles: [],
+    drones: [],
+    mines: [],
+    lasers: [],
     particles: [],
     floats: [],
     rings: [],
@@ -499,6 +502,7 @@
     game.time = 0;
     game.shakeT = 0; game.shakeAmp = 0; game.hitStopT = 0; game.flashT = 0;
     game.enemies = []; game.bullets = []; game.projectiles = []; game.autoProjectiles = [];
+    game.drones = []; game.mines = []; game.lasers = [];
     game.particles = []; game.floats = []; game.rings = []; game.bolts = []; game.pickups = [];
     game.messages = [];
     game.aimWeapons = []; game.aimIdx = 0;
@@ -550,16 +554,16 @@
     const t = talentBonuses();
     const p = game.passives;
     const s = {
-      dmgMul: c.dmg * (1 + t.dmg) * Math.pow(1.12, p.damage || 0),
-      fireMul: c.fire * (1 + t.fire) * Math.pow(1.10, p.firerate || 0),
+      dmgMul: c.dmg * (1 + t.dmg) * Math.pow(1.15, p.damage || 0),
+      fireMul: c.fire * (1 + t.fire) * Math.pow(1.12, p.firerate || 0),
       speedMul: c.speed * (1 + t.speed) * Math.pow(1.08, p.speed || 0),
       magMul: Math.pow(1.20, p.mag || 0),
       reloadMul: Math.pow(0.92, p.mag || 0),
       cdMul: (c.cd || 1) * Math.pow(0.90, p.cooldown || 0),
-      crit: 0.05 + 0.08 * (p.crit || 0),
+      crit: 0.05 + 0.10 * (p.crit || 0),
       critMul: 2.5,
-      statusMul: (c.element || 1) * Math.pow(1.15, p.element || 0),
-      lifesteal: 2 * (p.lifesteal || 0),
+      statusMul: (c.element || 1) * Math.pow(1.20, p.element || 0),
+      lifesteal: 3 * (p.lifesteal || 0),
       magnetMul: (1 + t.magnet) * Math.pow(1.25, p.magnet || 0),
       armor: 1 - (1 - (c.armor || 0)) * Math.pow(0.90, p.armor || 0),
       xpMul: 1 + t.xp,
@@ -626,6 +630,13 @@
     } else {
       game.autoTimers[id] = 0.3;
       game.orbitPhase[id] = rand(0, TAU);
+      if (wdef.base && wdef.base.behavior === "drone") {
+        const ws = getWeaponStats(id);
+        const count = ws.count || 1;
+        for (let i = 0; i < count; i++) {
+          game.drones.push({ wid: id, idx: i, radius: (ws.radius || 110) + i * 16, angle: (i / count) * TAU, fireT: rand(0.1, 0.5) });
+        }
+      }
     }
     burstSparks(game.player.x, game.player.y, 16, "#ffd24a");
     msg("获得 " + wdef.name + "！", 2.5);
@@ -675,6 +686,13 @@
       if (cur && cur.id === wid) {
         game.player.ammo = ws.mag;
         game.player.maxAmmo = ws.mag;
+      }
+    }
+    if (ws.behavior === "drone") {
+      const count = ws.count || 1;
+      const existing = game.drones.filter((d) => d.wid === wid).length;
+      for (let i = existing; i < count; i++) {
+        game.drones.push({ wid, idx: i, radius: (ws.radius || 110) + i * 16, angle: (i / count) * TAU, fireT: rand(0.1, 0.5) });
       }
     }
     burstSparks(game.player.x, game.player.y, 40, "#ff5fd0");
@@ -835,6 +853,19 @@
     }
   }
 
+  function launchMissile(x, y) {
+    let best = null, bd = Infinity;
+    for (const z of game.enemies) {
+      const d = dist2(z.x, z.y, x, y);
+      if (d < bd) { bd = d; best = z; }
+    }
+    if (!best) return;
+    game.projectiles.push({
+      type: "missile", x, y, vx: rand(-60, 60), vy: rand(-60, 60),
+      dmg: 55, target: best, life: 3, r: 5,
+    });
+  }
+
   function applyStatus(z, element, chance, dmg) {
     const s = stats();
     const p = chance * (s ? s.statusMul : 1);
@@ -853,7 +884,35 @@
       chainLightning(z, dmg * (e.chainDmg || 0.5), 1, 3);
       audio.zap();
     }
+    // 元素反应：目标已有其他元素 → 触发组合效果
+    if ((z.reactT || 0) <= 0) {
+      for (const k in z.status) {
+        if (k === element) continue;
+        const key = [element, k].sort().join("+");
+        const rx = D.REACTIONS[key];
+        if (rx) {
+          z.reactT = 1.5;
+          triggerReaction(z, rx);
+          break;
+        }
+      }
+    }
     burstStatus(z.x, z.y, 5, e.color);
+  }
+
+  function triggerReaction(z, rx) {
+    const s = stats();
+    const d = rx.dmg * (s.statusMul || 1);
+    addFloat(z.x, z.y - 30, rx.name + "！", "crit", rx.color);
+    if (rx.aoe) {
+      explode(z.x, z.y, rx.aoe, d, 0);
+    } else {
+      hurtEnemy(z, d, { silent: true });
+    }
+    if (rx.chain) chainLightning(z, d, 1, 4);
+    if (rx.freeze) z.freezeT = Math.max(z.freezeT || 0, 1.0);
+    burstStatus(z.x, z.y, 14, rx.color);
+    shake(6, 0.18);
   }
 
   function hurtEnemy(z, dmg, opts = {}) {
@@ -901,6 +960,13 @@
     game.kills++;
     game.meta.totalKills++;
 
+    // 连杀播报
+    if (game.combo === 5) msg("连杀 x5！", 1.1, "#ffd24a");
+    else if (game.combo === 10) msg("连杀 x10！", 1.2, "#ffb15f");
+    else if (game.combo === 20) msg("暴走！！", 1.4, "#ff5f5f");
+    else if (game.combo === 40) msg("无双！！", 1.6, "#ff5fd0");
+    else if (game.combo === 80) msg("神挡杀神！！", 2, "#ff5fd0");
+
     // 吸血
     if (s.lifesteal > 0) {
       game.player.hp = Math.min(game.player.maxHp, game.player.hp + s.lifesteal);
@@ -938,6 +1004,16 @@
       hitStop(0.15);
       audio.bossDie();
       msg(z.name + " 已被击败！", 3, "#ffd24a");
+    }
+    // 尸体爆炸
+    const boomLv = game.passives.boom || 0;
+    if (boomLv > 0) {
+      explode(z.x, z.y, 70 + boomLv * 22, Math.max(40, z.maxHp * 0.22 * boomLv), 0);
+    }
+    // 追击飞弹
+    const missileLv = game.passives.missile || 0;
+    if (missileLv > 0 && Math.random() < Math.min(0.95, missileLv * 0.35)) {
+      launchMissile(z.x, z.y);
     }
     audio.zombieDie();
   }
@@ -1088,13 +1164,15 @@
     const sx = p.x + Math.cos(baseA) * 26;
     const sy = p.y + Math.sin(baseA) * 26;
 
-    for (let i = 0; i < w.pellets; i++) {
+    const extraPellets = game.passives.multishot || 0;
+    const pierce = (w.pierce || 1) + (game.passives.pierce || 0);
+    for (let i = 0; i < w.pellets + extraPellets; i++) {
       const a = baseA + rand(-w.spread, w.spread);
       const mx = Math.cos(a), my = Math.sin(a);
       game.bullets.push({
         x: sx, y: sy, px: sx, py: sy,
         vx: mx * w.speed, vy: my * w.speed,
-        life: 0.8, dmg, pierce: w.pierce || 1, hit: new Set(),
+        life: 0.8, dmg, pierce, hit: new Set(),
         aoe: w.aoe || 0, element: w.element || null, status: w.status || 0,
         critBonus: w.crit || 0,
       });
@@ -1151,7 +1229,7 @@
   function throwGrenade() {
     const p = game.player;
     if (!p.alive || p.grenadeCd > 0) return;
-    p.grenadeCd = 8;
+    p.grenadeCd = 6;
     const a = p.angle;
     game.projectiles.push({
       type: "grenade", x: p.x + Math.cos(a) * 22, y: p.y + Math.sin(a) * 22,
@@ -1167,6 +1245,7 @@
     const s = stats();
     const dmg = w.dmg;
     const b = w.behavior;
+    if (b === "drone") return; // 无人机由 updateDrones 自行循环开火
     if (b === "orbit") {
       game.orbitPhase[wid] = (game.orbitPhase[wid] || 0);
       const count = w.count || 3;
@@ -1230,6 +1309,28 @@
           }
         }
       }
+    } else if (b === "mine") {
+      // 沿途布设地雷
+      game.mines.push({ x: p.x + rand(-34, 34), y: p.y + rand(-34, 34), dmg, aoe: w.aoe || 90, arm: 0.6, life: 30 });
+    } else if (b === "laser") {
+      // 旋转激光
+      const count = w.count || 2;
+      const range = w.range || 170;
+      const phase = game.orbitPhase[wid] || 0;
+      game.lasers.push({ wid, angle: phase, count, range, life: 0.28, dmg, color: "#ff6a5f" });
+      for (let i = 0; i < count; i++) {
+        const a = phase + i * Math.PI;
+        const mx = Math.cos(a), my = Math.sin(a);
+        for (const z of game.enemies) {
+          const dx = z.x - p.x, dy = z.y - p.y;
+          const t = clamp(dx * mx + dy * my, 0, range);
+          const hx = p.x + mx * t, hy = p.y + my * t;
+          if (dist2(z.x, z.y, hx, hy) < (z.r + 8) * (z.r + 8)) {
+            hurtEnemy(z, dmg, { fromX: p.x, fromY: p.y, silent: true });
+          }
+        }
+      }
+      game.orbitPhase[wid] = phase + 0.8;
     }
   }
 
@@ -1293,7 +1394,7 @@
       leapCd: tdef.leapCd || 0, leapT: rand(1, 3), leapRange: tdef.leapRange || 0,
       spawnCd: tdef.spawnCd || 0, spawnT: rand(2, 4), spawnType: tdef.spawnType || "runner", spawnCount: tdef.spawnCount || 2,
       splitOnDeath: tdef.splitOnDeath || 0,
-      stunT: 0, freezeT: 0, slowMul: 1,
+      stunT: 0, freezeT: 0, slowMul: 1, reactT: 0, thornsT: 0,
     };
     game.enemies.push(z);
     if (elite) {
@@ -1353,6 +1454,8 @@
       z.animT += dt;
       z.stunT -= dt;
       z.freezeT -= dt;
+      z.reactT = (z.reactT || 0) - dt;
+      z.thornsT = (z.thornsT || 0) - dt;
 
       // 元素状态
       let slow = 1;
@@ -1458,9 +1561,14 @@
         moveToward(z, dx, dy, d, spd, dt);
       }
 
-      // 碰撞伤害
+      // 碰撞伤害 + 荆棘反伤
       if (d < z.r + 14) {
         damagePlayer(z.dmg);
+        const th = game.passives.thorns || 0;
+        if (th > 0 && (z.thornsT || 0) <= 0) {
+          z.thornsT = 0.6;
+          hurtEnemy(z, 14 * th, { silent: true, fromX: p.x, fromY: p.y });
+        }
       }
     }
   }
@@ -1529,6 +1637,24 @@
       if (pr.type === "grenade") {
         pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.fuse -= dt;
         if (pr.fuse <= 0) { explode(pr.x, pr.y, 130, 140, 28); pr.dead = true; }
+      } else if (pr.type === "missile") {
+        pr.life -= dt;
+        if (pr.life <= 0) { pr.dead = true; continue; }
+        if (pr.target && pr.target.hp > 0) {
+          const dx = pr.target.x - pr.x, dy = pr.target.y - pr.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const sp = 540;
+          pr.vx += (dx / d) * 1500 * dt;
+          pr.vy += (dy / d) * 1500 * dt;
+          const spd = Math.hypot(pr.vx, pr.vy);
+          if (spd > sp) { pr.vx = pr.vx / spd * sp; pr.vy = pr.vy / spd * sp; }
+        }
+        pr.x += pr.vx * dt; pr.y += pr.vy * dt;
+        if (Math.random() < 0.6) addParticle({ x: pr.x, y: pr.y, vx: rand(-20, 20), vy: rand(-20, 20), life: 0.22, maxLife: 0.22, size: 3, type: "spark", color: "#ffd24a", rot: 0, vr: 0 });
+        if (pr.target && pr.target.hp > 0 && dist2(pr.target.x, pr.target.y, pr.x, pr.y) < (pr.target.r + 6) * (pr.target.r + 6)) {
+          explode(pr.x, pr.y, 55, pr.dmg, 0);
+          pr.dead = true;
+        }
       } else if (pr.type === "acid") {
         pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
         if (pr.life <= 0) { pr.dead = true; continue; }
@@ -1552,6 +1678,53 @@
       a.y = p.y + Math.sin(a.angle) * a.radius;
     }
     game.autoProjectiles = game.autoProjectiles.filter((a) => !a.dead);
+  }
+
+  function updateDrones(dt) {
+    const p = game.player;
+    for (const d of game.drones) {
+      const w = getWeaponStats(d.wid);
+      d.angle += dt * 1.7;
+      d.x = p.x + Math.cos(d.angle) * d.radius;
+      d.y = p.y + Math.sin(d.angle) * d.radius;
+      d.fireT -= dt;
+      if (d.fireT <= 0) {
+        d.fireT = w.interval * (stats().cdMul || 1);
+        let best = null, bd = Infinity;
+        for (const z of game.enemies) {
+          const dd = dist2(z.x, z.y, d.x, d.y);
+          if (dd < bd) { bd = dd; best = z; }
+        }
+        if (best) {
+          const a = Math.atan2(best.y - d.y, best.x - d.x);
+          game.bullets.push({
+            x: d.x, y: d.y, px: d.x, py: d.y,
+            vx: Math.cos(a) * 720, vy: Math.sin(a) * 720,
+            life: 1.1, dmg: w.dmg, pierce: 1, hit: new Set(),
+            aoe: 0, element: w.element || null, status: w.status || 0, critBonus: 0,
+          });
+          addParticle({ x: d.x, y: d.y, vx: Math.cos(a) * 50, vy: Math.sin(a) * 50, life: 0.08, maxLife: 0.08, size: 5, type: "flash", rot: a, vr: 0 });
+          if (Math.random() < 0.35) audio.shoot();
+        }
+      }
+    }
+  }
+
+  function updateMines(dt) {
+    for (const m of game.mines) {
+      m.arm -= dt;
+      m.life -= dt;
+      if (m.life <= 0) { m.dead = true; continue; }
+      if (m.arm > 0) continue;
+      for (const z of game.enemies) {
+        if (dist2(z.x, z.y, m.x, m.y) < (z.r + 16) * (z.r + 16)) {
+          explode(m.x, m.y, m.aoe, m.dmg, 0);
+          m.dead = true;
+          break;
+        }
+      }
+    }
+    game.mines = game.mines.filter((m) => !m.dead);
   }
 
   /* ---------------- 拾取磁吸 ---------------- */
@@ -1632,9 +1805,10 @@
 
     // 自动武器
     for (const wid of Object.keys(game.autoTimers)) {
+      const w = getWeaponStats(wid);
+      if (w.behavior === "drone") continue;
       game.autoTimers[wid] -= dt;
       if (game.autoTimers[wid] <= 0) {
-        const w = getWeaponStats(wid);
         game.autoTimers[wid] = w.interval * (stats().cdMul || 1);
         triggerAuto(wid);
       }
@@ -1660,6 +1834,8 @@
     updateBullets(dt);
     updateProjectiles(dt);
     updateAutoProjectiles(dt);
+    updateDrones(dt);
+    updateMines(dt);
     updatePickups(dt);
 
     // 升级判定
@@ -1682,6 +1858,8 @@
     game.rings = game.rings.filter((r) => r.life > 0);
     for (const b of game.bolts) { b.life -= dt; }
     game.bolts = game.bolts.filter((b) => b.life > 0);
+    for (const l of game.lasers) { l.life -= dt; }
+    game.lasers = game.lasers.filter((l) => l.life > 0);
     for (const m of game.messages) { m.t -= dt; }
     game.messages = game.messages.filter((m) => m.t > 0);
 
@@ -1723,7 +1901,9 @@
     drawGround();
     drawDecals();
     drawPickups();
+    drawMines();
     drawEnemies();
+    drawDrones();
     drawAutoProjectiles();
     drawPlayer();
     drawBullets();
@@ -1731,6 +1911,7 @@
     drawParticles();
     drawRings();
     drawBolts();
+    drawLasers();
 
     ctx.restore();
 
@@ -1968,6 +2149,63 @@
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  function drawMines() {
+    for (const m of game.mines) {
+      const blink = m.arm > 0 ? 0.4 : 0.6 + Math.sin(game.time * 8) * 0.35;
+      ctx.save();
+      ctx.globalAlpha = clamp(blink, 0.2, 1);
+      ctx.fillStyle = m.arm > 0 ? "#9aa0a8" : "#ff4040";
+      ctx.beginPath();
+      ctx.arc(m.x, m.y, 7, 0, TAU);
+      ctx.fill();
+      if (m.arm <= 0) {
+        ctx.strokeStyle = "#ff9a7a";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 10, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
+  function drawDrones() {
+    for (const d of game.drones) {
+      ctx.save();
+      ctx.translate(d.x, d.y);
+      ctx.rotate(d.angle);
+      ctx.fillStyle = "#2a3a52";
+      ctx.fillRect(-9, -9, 18, 18);
+      ctx.fillStyle = "#9fd0ff";
+      ctx.fillRect(-6, -6, 12, 12);
+      ctx.fillStyle = "#3d6bb3";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.5, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawLasers() {
+    if (!game.lasers.length) return;
+    const p = game.player;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    for (const l of game.lasers) {
+      ctx.strokeStyle = l.color || "#ff6a5f";
+      ctx.lineWidth = 4;
+      ctx.globalAlpha = clamp(l.life / 0.28, 0, 0.8);
+      for (let i = 0; i < l.count; i++) {
+        const a = l.angle + i * Math.PI;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + Math.cos(a) * l.range, p.y + Math.sin(a) * l.range);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
   }
 
   function drawParticles() {

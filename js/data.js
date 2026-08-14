@@ -13,6 +13,14 @@ window.DATA = (function () {
     poison:   { name: "中毒", color: "#8dff5a", dot: 6, dur: 3.0, stack: true },
   };
 
+  /* ---------------- 元素反应 ---------------- */
+  const REACTIONS = {
+    "fire+poison":   { name: "引爆", color: "#ff7a3d", aoe: 100, dmg: 80 },
+    "electric+ice":  { name: "超导", color: "#bfefff", dmg: 100, chain: true },
+    "fire+electric": { name: "过载", color: "#ffd24a", aoe: 65, dmg: 60 },
+    "ice+poison":    { name: "结晶", color: "#d8ffe8", dmg: 75, freeze: true },
+  };
+
   /* ---------------- 武器 ---------------- */
   /* type: aim(手动瞄准, 消耗弹匣) / auto(自动环绕/自动开火) */
   /* level 成长用 levelMul 线性 + (level-1)*levelStep */
@@ -20,120 +28,149 @@ window.DATA = (function () {
     /* ---- 手动瞄准 ---- */
     { id: "pistol", name: "手枪", type: "aim", element: null, maxLevel: 5, key: 1,
       desc: "单发精准，可靠起手",
-      base: { dmg: 30, fireRate: 0.26, mag: 12, reload: 1.0, spread: 0.045, pellets: 1, speed: 950, pierce: 1 },
-      levelStep: { dmg: 0.18, fireRate: -0.06 },
+      base: { dmg: 38, fireRate: 0.22, mag: 14, reload: 1.0, spread: 0.045, pellets: 1, speed: 950, pierce: 1 },
+      levelStep: { dmg: 0.22, fireRate: -0.06 },
       evolve: { passive: "mag", into: "gatling" } },
 
     { id: "smg", name: "冲锋枪", type: "aim", element: null, maxLevel: 5, key: 2,
       desc: "高射速泼水，弹幕压制",
-      base: { dmg: 18, fireRate: 0.075, mag: 32, reload: 1.4, spread: 0.10, pellets: 1, speed: 900, pierce: 1 },
-      levelStep: { dmg: 0.18, fireRate: -0.05 },
+      base: { dmg: 24, fireRate: 0.062, mag: 36, reload: 1.4, spread: 0.10, pellets: 1, speed: 900, pierce: 1 },
+      levelStep: { dmg: 0.22, fireRate: -0.05 },
       evolve: { passive: "firerate", into: "uzi" } },
 
     { id: "shotgun", name: "霰弹枪", type: "aim", element: null, maxLevel: 5, key: 3,
       desc: "扇形散射，近身爆发",
-      base: { dmg: 12, fireRate: 0.55, mag: 6, reload: 1.8, spread: 0.28, pellets: 5, speed: 880, pierce: 1 },
-      levelStep: { dmg: 0.20, fireRate: -0.05 },
+      base: { dmg: 17, fireRate: 0.48, mag: 6, reload: 1.8, spread: 0.28, pellets: 6, speed: 880, pierce: 1 },
+      levelStep: { dmg: 0.24, fireRate: -0.05 },
       evolve: { passive: "element", into: "dragon" } },
 
     { id: "rifle", name: "步枪", type: "aim", element: null, maxLevel: 5, key: 4,
       desc: "穿透射击，贯穿群敌",
-      base: { dmg: 44, fireRate: 0.42, mag: 8, reload: 1.5, spread: 0.02, pellets: 1, speed: 1100, pierce: 3 },
-      levelStep: { dmg: 0.22, fireRate: -0.04 },
+      base: { dmg: 58, fireRate: 0.36, mag: 10, reload: 1.5, spread: 0.02, pellets: 1, speed: 1100, pierce: 4 },
+      levelStep: { dmg: 0.26, fireRate: -0.04 },
       evolve: { passive: "crit", into: "sniper" } },
 
     { id: "rocket", name: "火箭筒", type: "aim", element: null, maxLevel: 5, key: 5,
       desc: "范围爆炸，清场利器",
-      base: { dmg: 80, fireRate: 1.1, mag: 4, reload: 2.2, spread: 0.0, pellets: 1, speed: 620, pierce: 1, aoe: 110 },
-      levelStep: { dmg: 0.24, fireRate: -0.05 },
+      base: { dmg: 110, fireRate: 0.95, mag: 5, reload: 2.2, spread: 0.0, pellets: 1, speed: 620, pierce: 1, aoe: 120 },
+      levelStep: { dmg: 0.28, fireRate: -0.05 },
       evolve: { passive: "damage", into: "nuke" } },
 
     /* ---- 自动环绕 ---- */
     { id: "knife", name: "飞刀环绕", type: "auto", element: null, maxLevel: 5,
       desc: "环绕刀刃，近身切割",
-      base: { dmg: 24, interval: 0.8, count: 3, radius: 84, behavior: "orbit" },
-      levelStep: { dmg: 0.20, interval: -0.08 },
+      base: { dmg: 30, interval: 0.7, count: 3, radius: 84, behavior: "orbit" },
+      levelStep: { dmg: 0.24, interval: -0.08 },
       evolve: { passive: "speed", into: "chainsaw" } },
 
     { id: "orb", name: "奥术法球", type: "auto", element: "electric", maxLevel: 5, unlock: 600,
       desc: "环绕能量球，附带触电",
-      base: { dmg: 16, interval: 0.7, count: 3, radius: 96, behavior: "orbit", status: 0.25 },
-      levelStep: { dmg: 0.20, interval: -0.07 },
+      base: { dmg: 22, interval: 0.6, count: 3, radius: 96, behavior: "orbit", status: 0.3 },
+      levelStep: { dmg: 0.24, interval: -0.07 },
       evolve: { passive: "cooldown", into: "tesla" } },
 
     { id: "aura", name: "圣光光环", type: "auto", element: null, maxLevel: 5, unlock: 700,
       desc: "持续灼伤周围敌人",
-      base: { dmg: 10, interval: 0.4, radius: 74, behavior: "aura" },
-      levelStep: { dmg: 0.22, interval: -0.06 },
+      base: { dmg: 14, interval: 0.35, radius: 78, behavior: "aura" },
+      levelStep: { dmg: 0.26, interval: -0.06 },
       evolve: { passive: "health", into: "deathaura" } },
 
     { id: "bolt", name: "天雷", type: "auto", element: "electric", maxLevel: 5, unlock: 900,
       desc: "随机落雷轰击敌人",
-      base: { dmg: 38, interval: 1.4, count: 1, radius: 40, behavior: "bolt", status: 0.5 },
-      levelStep: { dmg: 0.22, interval: -0.07 },
+      base: { dmg: 55, interval: 1.2, count: 1, radius: 45, behavior: "bolt", status: 0.5 },
+      levelStep: { dmg: 0.26, interval: -0.07 },
       evolve: { passive: "element", into: "thor" } },
 
     { id: "flame", name: "喷火器", type: "auto", element: "fire", maxLevel: 5, unlock: 800,
       desc: "朝最近敌人喷射火焰",
-      base: { dmg: 9, interval: 0.12, range: 170, behavior: "flame", status: 0.35 },
-      levelStep: { dmg: 0.20, interval: -0.05 },
+      base: { dmg: 14, interval: 0.1, range: 180, behavior: "flame", status: 0.4 },
+      levelStep: { dmg: 0.24, interval: -0.05 },
       evolve: { passive: "damage", into: "hellfire" } },
 
     { id: "frost", name: "寒冰新星", type: "auto", element: "ice", maxLevel: 5, unlock: 700,
       desc: "周期冰环，减速冻结",
-      base: { dmg: 14, interval: 2.0, radius: 130, behavior: "nova", status: 0.6 },
-      levelStep: { dmg: 0.20, interval: -0.08 },
+      base: { dmg: 20, interval: 1.8, radius: 135, behavior: "nova", status: 0.65 },
+      levelStep: { dmg: 0.24, interval: -0.08 },
       evolve: { passive: "cooldown", into: "absolutezero" } },
 
     { id: "toxic", name: "剧毒云雾", type: "auto", element: "poison", maxLevel: 5, unlock: 900,
       desc: "毒云环绕，持续叠毒",
-      base: { dmg: 7, interval: 0.5, radius: 88, behavior: "aura", status: 0.4 },
-      levelStep: { dmg: 0.20, interval: -0.06 },
+      base: { dmg: 12, interval: 0.45, radius: 92, behavior: "aura", status: 0.45 },
+      levelStep: { dmg: 0.24, interval: -0.06 },
       evolve: { passive: "element", into: "plague" } },
+
+    { id: "drone", name: "无人机", type: "auto", element: null, maxLevel: 5, unlock: 700,
+      desc: "环绕无人机自动开火",
+      base: { dmg: 16, interval: 0.6, count: 1, radius: 110, behavior: "drone" },
+      levelStep: { dmg: 0.24, interval: -0.06 },
+      evolve: { passive: "cooldown", into: "droneswarm" } },
+
+    { id: "mine", name: "地雷", type: "auto", element: null, maxLevel: 5, unlock: 800,
+      desc: "沿途布设爆炸地雷",
+      base: { dmg: 70, interval: 2.0, aoe: 90, behavior: "mine" },
+      levelStep: { dmg: 0.26, interval: -0.06 },
+      evolve: { passive: "damage", into: "clustermine" } },
+
+    { id: "laser", name: "激光", type: "auto", element: null, maxLevel: 5, unlock: 900,
+      desc: "旋转激光切割群敌",
+      base: { dmg: 26, interval: 0.5, count: 2, range: 170, behavior: "laser" },
+      levelStep: { dmg: 0.26, interval: -0.06 },
+      evolve: { passive: "crit", into: "deathray" } },
   ];
 
   /* ---------------- 进化超武 ---------------- */
   const EVOLVED = {
     gatling:      { name: "加特林", desc: "超高速连射，弹幕风暴", from: "pistol",
-      base: { dmg: 24, fireRate: 0.045, mag: 200, reload: 1.6, spread: 0.10, pellets: 1, speed: 1000, pierce: 1 } },
+      base: { dmg: 34, fireRate: 0.04, mag: 240, reload: 1.6, spread: 0.10, pellets: 1, speed: 1000, pierce: 1 } },
     uzi:          { name: "双持乌兹", desc: "双倍弹道，倾泻火力", from: "smg",
-      base: { dmg: 16, fireRate: 0.04, mag: 120, reload: 1.6, spread: 0.14, pellets: 2, speed: 950, pierce: 1 } },
+      base: { dmg: 24, fireRate: 0.035, mag: 140, reload: 1.6, spread: 0.14, pellets: 2, speed: 950, pierce: 1 } },
     dragon:       { name: "龙息喷", desc: "烈焰霰弹，点燃一切", from: "shotgun", element: "fire",
-      base: { dmg: 16, fireRate: 0.5, mag: 8, reload: 1.7, spread: 0.34, pellets: 8, speed: 900, pierce: 2, status: 0.5 } },
+      base: { dmg: 24, fireRate: 0.45, mag: 10, reload: 1.7, spread: 0.34, pellets: 9, speed: 900, pierce: 2, status: 0.55 } },
     sniper:       { name: "狙击枪", desc: "贯穿暴击，一击必杀", from: "rifle",
-      base: { dmg: 160, fireRate: 0.7, mag: 6, reload: 1.6, spread: 0.0, pellets: 1, speed: 1600, pierce: 99, crit: 0.5 } },
+      base: { dmg: 230, fireRate: 0.62, mag: 8, reload: 1.6, spread: 0.0, pellets: 1, speed: 1600, pierce: 99, crit: 0.6 } },
     nuke:         { name: "核弹", desc: "毁灭性大范围爆炸", from: "rocket",
-      base: { dmg: 260, fireRate: 1.2, mag: 3, reload: 2.4, spread: 0.0, pellets: 1, speed: 560, pierce: 1, aoe: 210 } },
+      base: { dmg: 340, fireRate: 1.1, mag: 4, reload: 2.4, spread: 0.0, pellets: 1, speed: 560, pierce: 1, aoe: 240 } },
     chainsaw:     { name: "电锯环绕", desc: "更快的旋转利刃", from: "knife",
-      base: { dmg: 46, interval: 0.55, count: 5, radius: 100, behavior: "orbit" } },
+      base: { dmg: 62, interval: 0.45, count: 5, radius: 104, behavior: "orbit" } },
     tesla:        { name: "特斯拉球", desc: "链式闪电，跳电清场", from: "orb", element: "electric",
-      base: { dmg: 34, interval: 0.55, count: 4, radius: 104, behavior: "orbit", status: 0.5, chain: 4 } },
+      base: { dmg: 48, interval: 0.5, count: 4, radius: 108, behavior: "orbit", status: 0.55, chain: 4 } },
     deathaura:    { name: "死亡光环", desc: "巨大光环并吸取生命", from: "aura",
-      base: { dmg: 26, interval: 0.3, radius: 120, behavior: "aura", leech: 0.02 } },
+      base: { dmg: 38, interval: 0.26, radius: 126, behavior: "aura", leech: 0.02 } },
     thor:         { name: "雷神之怒", desc: "天雷如雨，链式轰击", from: "bolt", element: "electric",
-      base: { dmg: 80, interval: 0.7, count: 3, radius: 60, behavior: "bolt", status: 0.7, chain: 5 } },
+      base: { dmg: 120, interval: 0.6, count: 3, radius: 65, behavior: "bolt", status: 0.75, chain: 5 } },
     hellfire:     { name: "地狱火", desc: "更远的灼烧火柱", from: "flame", element: "fire",
-      base: { dmg: 22, interval: 0.09, range: 230, behavior: "flame", status: 0.6 } },
+      base: { dmg: 32, interval: 0.08, range: 240, behavior: "flame", status: 0.65 } },
     absolutezero: { name: "绝对零度", desc: "冰环冻结大范围敌人", from: "frost", element: "ice",
-      base: { dmg: 34, interval: 1.3, radius: 190, behavior: "nova", status: 1.0 } },
+      base: { dmg: 50, interval: 1.1, radius: 200, behavior: "nova", status: 1.0 } },
     plague:       { name: "瘟疫", desc: "剧毒云雾，疯狂叠毒", from: "toxic", element: "poison",
-      base: { dmg: 16, interval: 0.35, radius: 120, behavior: "aura", status: 0.7 } },
+      base: { dmg: 24, interval: 0.3, radius: 128, behavior: "aura", status: 0.75 } },
+    droneswarm:   { name: "无人机群", desc: "三架无人机倾泻火力", from: "drone",
+      base: { dmg: 24, interval: 0.4, count: 3, radius: 116, behavior: "drone" } },
+    clustermine:  { name: "集束雷", desc: "更大范围的连环爆炸", from: "mine",
+      base: { dmg: 130, interval: 1.5, aoe: 135, behavior: "mine" } },
+    deathray:     { name: "死亡射线", desc: "更多更强的旋转激光", from: "laser",
+      base: { dmg: 55, interval: 0.4, count: 3, range: 230, behavior: "laser" } },
   };
 
   /* ---------------- 被动 ---------------- */
   const PASSIVES = [
-    { id: "damage",   name: "力量增幅", desc: "所有伤害 +12%", max: 5 },
-    { id: "firerate", name: "急速射击", desc: "射速 +10%", max: 5 },
+    { id: "damage",   name: "力量增幅", desc: "所有伤害 +15%", max: 5 },
+    { id: "firerate", name: "急速射击", desc: "射速 +12%", max: 5 },
     { id: "mag",      name: "扩容弹匣", desc: "弹匣 +20%，换弹 -8%", max: 5 },
     { id: "speed",    name: "疾跑",     desc: "移动速度 +8%", max: 5 },
     { id: "health",   name: "强健体魄", desc: "最大生命 +20 并回复 20", max: 5 },
-    { id: "lifesteal",name: "嗜血",     desc: "击杀恢复 +2 HP", max: 3 },
-    { id: "crit",     name: "弱点打击", desc: "暴击率 +8%", max: 5 },
+    { id: "lifesteal",name: "嗜血",     desc: "击杀恢复 +3 HP", max: 3 },
+    { id: "crit",     name: "弱点打击", desc: "暴击率 +10%", max: 5 },
     { id: "cooldown", name: "迅捷冷却", desc: "自动武器冷却 -10%", max: 5 },
-    { id: "element",  name: "元素增幅", desc: "元素伤害/概率 +15%", max: 5 },
+    { id: "element",  name: "元素增幅", desc: "元素伤害/概率 +20%", max: 5 },
     { id: "magnet",   name: "磁力吸引", desc: "拾取范围 +25%", max: 3 },
     { id: "armor",    name: "护甲",     desc: "受到伤害 -10%", max: 5 },
     { id: "revive",   name: "复活之心", desc: "阵亡时以半血复活一次", max: 1 },
+    { id: "multishot",name: "多重射击", desc: "手动武器弹丸 +1", max: 2 },
+    { id: "pierce",   name: "穿透弹",   desc: "子弹穿透 +1", max: 2 },
+    { id: "thorns",   name: "荆棘之甲", desc: "触碰你的敌人持续受到伤害", max: 3 },
+    { id: "boom",     name: "尸体爆炸", desc: "击杀时引爆尸体，造成范围伤害", max: 3 },
+    { id: "missile",  name: "追击飞弹", desc: "击杀时有概率发射追踪飞弹", max: 3 },
   ];
 
   /* ---------------- 角色 ---------------- */
@@ -245,7 +282,7 @@ window.DATA = (function () {
   };
 
   return {
-    ELEMENTS, WEAPONS, EVOLVED, PASSIVES, CHARACTERS, ENEMIES, ELITES, BOSSES, MAPS, TALENTS, ACHIEVEMENTS, DIFFS,
+    ELEMENTS, REACTIONS, WEAPONS, EVOLVED, PASSIVES, CHARACTERS, ENEMIES, ELITES, BOSSES, MAPS, TALENTS, ACHIEVEMENTS, DIFFS,
     byId: (list) => {
       const m = {};
       for (const x of list) m[x.id] = x;
