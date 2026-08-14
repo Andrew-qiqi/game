@@ -1,0 +1,14 @@
+# Playwright CLI workspace（测试产生）
+.playwright/
+.playwright-cli/
+.pwt-daemon/
+.pwt-server-reg/
+.pwt-browsers/
+
+# Python
+__pycache__/
+*.pyc
+
+# 测试产物
+output/
+tools/diag.js

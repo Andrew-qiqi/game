@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>僵尸围城 · 幸存者</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game" width="960" height="600"></canvas>
+
+    <div id="loading" class="overlay">
+      <div class="loader-text">正在加载贴图…</div>
+    </div>
+
+    <!-- ============ 主菜单 ============ -->
+    <div id="menu" class="overlay hidden">
+      <h1 class="title">僵尸围城 <span class="accent">· 幸存者</span></h1>
+      <p class="sub">Roguelite 构建 · 20 分钟一局 · 越打越爽</p>
+      <div class="menu-grid">
+        <button id="btn-play" class="btn big">▶ 开始游戏</button>
+        <button id="btn-chars" class="btn">角色</button>
+        <button id="btn-weapons" class="btn">军械库</button>
+        <button id="btn-talents" class="btn">天赋</button>
+        <button id="btn-achievements" class="btn">成就</button>
+      </div>
+      <p id="menu-coins" class="coins">🪙 0</p>
+      <div class="settings">
+        <label>音量 <input id="vol-slider" type="range" min="0" max="100" value="100" /></label>
+        <label>灵敏度 <input id="sens-slider" type="range" min="40" max="200" value="100" /></label>
+      </div>
+      <div class="diff" id="diff-row">
+        <span>难度</span>
+        <button id="diff-easy" class="diff-btn">休闲</button>
+        <button id="diff-normal" class="diff-btn active">标准</button>
+        <button id="diff-hard" class="diff-btn">噩梦</button>
+      </div>
+      <div class="map-row" id="map-row"></div>
+      <div class="controls" id="menu-controls"></div>
+    </div>
+
+    <!-- ============ 角色选择 ============ -->
+    <div id="char-select" class="overlay hidden">
+      <h2>选择幸存者</h2>
+      <div id="char-grid" class="char-grid"></div>
+      <button id="btn-char-back" class="btn ghost">返回</button>
+    </div>
+
+    <!-- ============ 军械库（武器解锁） ============ -->
+    <div id="weapons" class="overlay hidden">
+      <h2>军械库 <span id="weapon-coins" class="coins">🪙 0</span></h2>
+      <p class="sub">解锁新武器，扩充升级池</p>
+      <div id="weapon-grid" class="weapon-grid"></div>
+      <button id="btn-weapon-back" class="btn ghost">返回</button>
+    </div>
+
+    <!-- ============ 天赋树 ============ -->
+    <div id="talents" class="overlay hidden">
+      <h2>天赋树 <span id="talent-coins" class="coins">🪙 0</span></h2>
+      <p class="sub">用金币购买永久强化</p>
+      <div id="talent-grid" class="talent-grid"></div>
+      <button id="btn-talent-back" class="btn ghost">返回</button>
+    </div>
+
+    <!-- ============ 成就 ============ -->
+    <div id="achievements" class="overlay hidden">
+      <h2>成就</h2>
+      <div id="achievement-grid" class="ach-grid"></div>
+      <button id="btn-ach-back" class="btn ghost">返回</button>
+    </div>
+
+    <!-- ============ 升级三选一 ============ -->
+    <div id="levelup" class="overlay hidden">
+      <h2 class="up">升级！选择强化</h2>
+      <p class="sub">按 <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> 或点击</p>
+      <div id="levelup-options" class="options"></div>
+    </div>
+
+    <!-- ============ 宝箱 ============ -->
+    <div id="chest" class="overlay hidden">
+      <h2 class="up">宝箱！选择奖励</h2>
+      <div id="chest-options" class="options"></div>
+    </div>
+
+    <!-- ============ 暂停 ============ -->
+    <div id="pause" class="overlay hidden">
+      <h2>已暂停</h2>
+      <p id="auto-pause-note" class="hidden note">已自动暂停</p>
+      <button id="btn-resume" class="btn">继续</button>
+      <button id="btn-restart" class="btn ghost">放弃本局</button>
+    </div>
+
+    <!-- ============ 阵亡 ============ -->
+    <div id="gameover" class="overlay hidden">
+      <h2 class="dead">你阵亡了</h2>
+      <div id="stats" class="stats"></div>
+      <button id="btn-restart2" class="btn">再来一局</button>
+      <button id="btn-to-menu" class="btn ghost">返回菜单</button>
+    </div>
+
+    <!-- ============ 胜利 ============ -->
+    <div id="victory" class="overlay hidden">
+      <h2 class="win">生存成功！</h2>
+      <p class="sub">你撑过了 20 分钟</p>
+      <div id="victory-stats" class="stats"></div>
+      <button id="btn-endless" class="btn">继续无尽模式</button>
+      <button id="btn-victory-menu" class="btn ghost">返回菜单</button>
+    </div>
+  </div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
