@@ -54,6 +54,12 @@
     return a;
   }
   const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  function angleDiff(a, b) {
+    let d = (a - b) % TAU;
+    if (d > Math.PI) d -= TAU;
+    if (d < -Math.PI) d += TAU;
+    return d;
+  }
 
   /* ---------------- 枪械手感默认值 ---------------- */
   const DEFAULT_GUN_FEEL = {
@@ -76,6 +82,7 @@
   /* ---------------- 贴图资源 ---------------- */
   const ASSET_DEFS = {
     player: { file: "assets/sprites/player.png", w: 48, h: 48, cols: 2 },
+    player_body: { file: "assets/sprites/player_body.png", w: 48, h: 48, cols: 2 },
     zombie: { file: "assets/sprites/zombie.png", w: 48, h: 48, cols: 2, rows: 6 },
     ground: { file: "assets/sprites/ground.png" },
     crate: { file: "assets/sprites/crate.png" },
@@ -138,14 +145,18 @@
       totalKills: 0,
       runs: 0,
       victories: 0,
-      settings: { volume: 1, sens: 1, difficulty: "normal", mapId: "city" },
+      settings: { volume: 1, sens: 1, difficulty: "normal", mapId: "city", autoAim: true },
       selectedChar: "survivor",
     };
   }
   function loadMeta() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      if (raw) return Object.assign(defaultMeta(), JSON.parse(raw));
+      if (raw) {
+        const meta = Object.assign(defaultMeta(), JSON.parse(raw));
+        meta.settings = Object.assign(defaultMeta().settings, meta.settings || {});
+        return meta;
+      }
     } catch (_e) { /* ignore */ }
     return defaultMeta();
   }
@@ -183,6 +194,7 @@
     hitMarkerT: 0,
     ultCharge: 0,
     ultReadyFlag: false,
+    lockTarget: null,
     mouse: { x: VIEW_W / 2, y: VIEW_H / 2, down: false },
     keys: {},
     cam: { x: 0, y: 0 },
@@ -529,7 +541,7 @@
     game.time = 0;
     game.shakeT = 0; game.shakeAmp = 0; game.hitStopT = 0; game.flashT = 0;
     game.slowT = 0; game.viewKickX = 0; game.viewKickY = 0; game.crosshairBloom = 0; game.hitMarkerT = 0;
-    game.ultCharge = 0; game.ultReadyFlag = false;
+    game.ultCharge = 0; game.ultReadyFlag = false; game.lockTarget = null;
     game.enemies = []; game.bullets = []; game.projectiles = []; game.autoProjectiles = [];
     game.drones = []; game.mines = []; game.lasers = [];
     game.particles = []; game.floats = []; game.rings = []; game.bolts = []; game.pickups = [];
@@ -649,6 +661,44 @@
   function curAimWeapon() {
     const wid = game.aimWeapons[game.aimIdx];
     return wid ? getWeaponStats(wid) : null;
+  }
+
+  /* ---------------- 自动锁敌（元气骑士式辅助瞄准） ---------------- */
+  const AUTO_AIM_RANGE = 620;
+  const AUTO_AIM_KEEP_RANGE = 760;
+  function updateAutoAim(mouseAim, dt) {
+    const p = game.player;
+    if (!game.meta.settings.autoAim) {
+      p.angle = mouseAim;
+      game.lockTarget = null;
+      return;
+    }
+    // 已有锁定目标且仍存活、未跑远，则保持锁定（避免来回跳目标）
+    let target = game.lockTarget;
+    if (!target || target.hp <= 0 || !game.enemies.includes(target) ||
+        dist2(target.x, target.y, p.x, p.y) > AUTO_AIM_KEEP_RANGE * AUTO_AIM_KEEP_RANGE) {
+      let best = null, bd = Infinity;
+      for (const z of game.enemies) {
+        if (z.hp <= 0) continue;
+        const d = dist2(z.x, z.y, p.x, p.y);
+        // 距离优先，轻微考虑当前准星夹角，避免身后敌人抢锁定
+        const ang = Math.atan2(z.y - p.y, z.x - p.x);
+        const diff = Math.abs(angleDiff(ang, p.angle));
+        const score = Math.sqrt(d) + diff * 240;
+        if (d < AUTO_AIM_RANGE * AUTO_AIM_RANGE && score < bd) { bd = score; best = z; }
+      }
+      target = best;
+      game.lockTarget = best;
+    }
+    if (!target || target.hp <= 0) {
+      game.lockTarget = null;
+      p.angle = mouseAim;
+      return;
+    }
+    const ta = Math.atan2(target.y - p.y, target.x - p.x);
+    const diff = angleDiff(ta, p.angle);
+    const maxTurn = 22 * dt;
+    p.angle += clamp(diff, -maxTurn, maxTurn);
   }
 
   /* ---------------- 武器/被动获取 ---------------- */
@@ -2200,8 +2250,9 @@
       if (d < bar.r + 14 && d > 0) { p.x = bar.x + dx / d * (bar.r + 14); p.y = bar.y + dy / d * (bar.r + 14); }
     }
 
-    // 瞄准角
-    p.angle = Math.atan2((game.cam.y + game.mouse.y) - p.y, (game.cam.x + game.mouse.x) - p.x);
+    // 瞄准角：关闭自动锁敌时跟随鼠标；开启后锁定时持续追踪目标
+    const mouseAim = Math.atan2((game.cam.y + game.mouse.y) - p.y, (game.cam.x + game.mouse.x) - p.x);
+    updateAutoAim(mouseAim, dt);
 
     // 计时器
     p.fireT -= dt; p.dashT -= dt; p.dashCd -= dt; p.grenadeCd -= dt; p.hitT -= dt;
@@ -2364,6 +2415,7 @@
     drawFireZones();
     drawMines();
     drawEnemies();
+    drawLockIndicator();
     drawDrones();
     drawAutoProjectiles();
     drawPlayer();
@@ -2397,7 +2449,12 @@
 
   function drawCrosshair() {
     if (game.phase !== "playing") return;
-    const x = game.mouse.x, y = game.mouse.y;
+    let x = game.mouse.x, y = game.mouse.y;
+    // 自动锁敌时，准星吸附到锁定目标
+    if (game.lockTarget && game.lockTarget.hp > 0) {
+      x = game.lockTarget.x - game.cam.x - game.viewKickX;
+      y = game.lockTarget.y - game.cam.y - game.viewKickY;
+    }
     const bloom = 4 + game.crosshairBloom * 26;
     const w = curAimWeapon();
     const color = w && w.feel && w.feel.tracer ? w.feel.tracer.color : "#ffe9a0";
@@ -2633,6 +2690,94 @@
     }
   }
 
+  function drawLockIndicator() {
+    const z = game.lockTarget;
+    if (!z || z.hp <= 0 || !game.meta.settings.autoAim) return;
+    const r = z.r + 10;
+    const t = game.time * 6;
+    ctx.save();
+    ctx.strokeStyle = "#ff5f5f";
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.85 + Math.sin(t * 1.7) * 0.15;
+    for (let i = 0; i < 4; i++) {
+      const a = t + i * Math.PI / 2;
+      const x = z.x + Math.cos(a) * r;
+      const y = z.y + Math.sin(a) * r;
+      const ta = a + Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(x - Math.cos(ta) * 7, y - Math.sin(ta) * 7);
+      ctx.lineTo(x + Math.cos(ta) * 7, y + Math.sin(ta) * 7);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+
+  function drawPlayerWeapon(p, w) {
+    const a = p.angle;
+    const baseId = w ? (w.fromId || w.id) : "pistol";
+    const cfg = {
+      pistol:  { len: 23, thick: 3.4, body: "#3a4047", barrel: "#20242a", stock: "#5a4a38", tip: "#ffd76a", mag: false },
+      smg:     { len: 21, thick: 4.2, body: "#454b52", barrel: "#24282e", stock: "#3a3028", tip: "#ffb347", mag: true },
+      shotgun: { len: 27, thick: 5.6, body: "#6b4f33", barrel: "#2b3138", stock: "#8a6138", tip: "#ff9a3d", mag: false },
+      rifle:   { len: 31, thick: 4.0, body: "#39474f", barrel: "#2b3138", stock: "#3f3328", tip: "#bfefff", mag: true },
+      rocket:  { len: 33, thick: 8.5, body: "#4c5a3a", barrel: "#2c3328", stock: "#3a3028", tip: "#ffb15f", mag: false },
+      gatling: { len: 29, thick: 6.8, body: "#434a52", barrel: "#1d2228", stock: "#3a3028", tip: "#ffd76a", mag: true },
+      uzi:     { len: 22, thick: 4.6, body: "#454b52", barrel: "#20242a", stock: "#3a3028", tip: "#ffb347", mag: true },
+      dragon:  { len: 29, thick: 6.2, body: "#8a4a22", barrel: "#3a2020", stock: "#5a3418", tip: "#ff5f1a", mag: false },
+      sniper:  { len: 35, thick: 4.2, body: "#3b4d5a", barrel: "#1d242a", stock: "#3a3028", tip: "#dffaff", mag: true },
+      nuke:    { len: 37, thick: 10, body: "#59663f", barrel: "#26301f", stock: "#3a3028", tip: "#ffd24a", mag: false },
+    }[baseId] || { len: 24, thick: 4, body: "#3a4047", barrel: "#20242a", stock: "#5a4a38", tip: "#ffd76a", mag: false };
+
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(a);
+    ctx.globalAlpha = (p.hitT > 0 && Math.floor(game.time * 20) % 2 === 0) ? 0.45 : 1;
+
+    // 枪托
+    ctx.fillStyle = cfg.stock;
+    ctx.fillRect(-cfg.len * 0.28, -cfg.thick * 0.42, cfg.len * 0.26, cfg.thick * 0.84);
+    // 枪身
+    ctx.fillStyle = cfg.body;
+    ctx.fillRect(-2, -cfg.thick * 0.5, cfg.len * 0.62, cfg.thick);
+    // 枪管
+    ctx.fillStyle = cfg.barrel;
+    ctx.fillRect(cfg.len * 0.42, -cfg.thick * 0.34, cfg.len * 0.58, cfg.thick * 0.68);
+    // 枪口
+    ctx.fillStyle = cfg.tip;
+    ctx.fillRect(cfg.len - 3, -cfg.thick * 0.42, 3, cfg.thick * 0.84);
+
+    if (baseId === "gatling" || baseId === "uzi") {
+      ctx.fillStyle = "#14181d";
+      for (let i = -1; i <= 1; i++) {
+        ctx.fillRect(cfg.len * 0.5, i * cfg.thick * 0.24 - 0.8, cfg.len * 0.5, 1.6);
+      }
+    }
+    if (baseId === "rocket" || baseId === "nuke") {
+      ctx.fillStyle = "#7a2c1c";
+      ctx.fillRect(cfg.len * 0.6, -cfg.thick * 0.3, cfg.len * 0.4, cfg.thick * 0.6);
+    }
+    if (cfg.mag) {
+      ctx.fillStyle = "#1d2126";
+      ctx.fillRect(cfg.len * 0.22, cfg.thick * 0.3, 5, 5.5);
+    }
+    if (baseId === "rifle" || baseId === "sniper") {
+      ctx.fillStyle = "#9fe3ff";
+      ctx.beginPath();
+      ctx.arc(cfg.len * 0.3, 0, 2.2, 0, TAU);
+      ctx.fill();
+    }
+    // 握持的双手
+    ctx.fillStyle = "#d4b28a";
+    ctx.beginPath();
+    ctx.arc(cfg.len * 0.16, cfg.thick * 0.3, 2, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(cfg.len * 0.4, -cfg.thick * 0.34, 2, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function drawPlayer() {
     const p = game.player;
     if (!p || !p.alive) return;
@@ -2642,12 +2787,12 @@
     ctx.beginPath();
     ctx.ellipse(p.x + 4, p.y + 15, 15, 6, 0, 0, TAU);
     ctx.fill();
+    // 身体始终直立，不再随准星 360° 翻转
+    const bob = Math.sin(p.animT * 12) * 0.8;
     ctx.save();
-    ctx.translate(p.x, p.y);
-    // 无敌闪烁
+    ctx.translate(p.x, p.y + bob);
     if (p.hitT > 0 && Math.floor(game.time * 20) % 2 === 0) ctx.globalAlpha = 0.4;
-    ctx.rotate(p.angle + Math.PI / 2);
-    const img = images.player;
+    const img = images.player_body || images.player;
     if (img && img.width) {
       ctx.drawImage(img, frame * 48, 0, 48, 48, -24, -24, 48, 48);
     } else {
@@ -2655,6 +2800,8 @@
       ctx.fillRect(-12, -12, 24, 24);
     }
     ctx.restore();
+    // 独立武器层，只旋转武器
+    drawPlayerWeapon(p, curAimWeapon());
     // 完美闪避光环
     if (p.perfectT > 0) {
       ctx.save();
@@ -3360,6 +3507,15 @@
     });
     sens.addEventListener("input", () => {
       game.meta.settings.sens = sens.value / 100;
+      saveMeta();
+    });
+
+    // 自动锁敌
+    const autoaim = $("autoaim-check");
+    autoaim.checked = game.meta.settings.autoAim !== false;
+    autoaim.addEventListener("change", () => {
+      game.meta.settings.autoAim = autoaim.checked;
+      if (!autoaim.checked) game.lockTarget = null;
       saveMeta();
     });
 

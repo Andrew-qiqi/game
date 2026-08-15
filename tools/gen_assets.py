@@ -59,6 +59,42 @@ def wrap_line(img, points, color, width=1):
                     px(img, (cx + dx) % img.width, (cy + dy) % img.height, color)
 
 
+def draw_player_body_frame(frame):
+    """Upright top-down survivor body without weapon. 48x48."""
+    img = new_img(48, 48)
+    d = ImageDraw.Draw(img)
+    shadow(d, (14, 20, 34, 42), 80)
+
+    # feet (alternate step)
+    off = frame * 2
+    d.rectangle((16, 38 - off, 20, 43 - off), fill=(48, 42, 52, 255))
+    d.rectangle((28, 40 + off, 32, 45 + off), fill=(48, 42, 52, 255))
+
+    # backpack
+    d.rounded_rectangle((16, 17, 32, 28), radius=3, fill=(94, 74, 46, 255))
+    d.rounded_rectangle((17, 18, 31, 27), radius=2, fill=(116, 92, 56, 255))
+    d.rectangle((17, 21, 31, 23), fill=(94, 74, 46, 255))
+
+    # torso / jacket
+    d.rounded_rectangle((14, 13, 34, 32), radius=6, fill=(44, 72, 112, 255))
+    d.rounded_rectangle((16, 15, 32, 30), radius=5, fill=(58, 94, 140, 255))
+    d.rectangle((18, 20, 30, 24), fill=(44, 72, 112, 255))
+
+    # upper arms at the sides (weapon is drawn by the engine)
+    d.rectangle((13, 16, 17, 22), fill=(58, 94, 140, 255))
+    d.rectangle((31, 16, 35, 22), fill=(58, 94, 140, 255))
+    d.rectangle((12, 17, 15, 21), fill=(164, 120, 82, 255))
+    d.rectangle((33, 17, 36, 21), fill=(164, 120, 82, 255))
+
+    # head + hair
+    d.ellipse((17, 3, 31, 17), fill=(224, 178, 138, 255))
+    d.pieslice((17, 2, 31, 16), 180, 360, fill=(52, 42, 36, 255))
+    d.rectangle((17, 7, 19, 12), fill=(52, 42, 36, 255))
+    d.rectangle((29, 7, 31, 12), fill=(52, 42, 36, 255))
+    d.rectangle((23, 13, 25, 15), fill=(52, 42, 36, 255))
+    return img
+
+
 def draw_player_frame(frame):
     """Top-down survivor holding a rifle pointing north. 48x48."""
     img = new_img(48, 48)
@@ -331,6 +367,12 @@ def main():
     for f in range(2):
         sheet.paste(draw_player_frame(f), (f * 48, 0))
     save(sheet, "player.png")
+
+    # player body (upright, weapon rendered by engine separately)
+    body_sheet = new_img(96, 48)
+    for f in range(2):
+        body_sheet.paste(draw_player_body_frame(f), (f * 48, 0))
+    save(body_sheet, "player_body.png")
 
     # zombies: 3 variants x 2 frames (rows)
     variants = [

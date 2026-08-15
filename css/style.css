@@ -216,6 +216,18 @@ kbd {
   accent-color: #d8462e;
 }
 
+.settings .check {
+  cursor: pointer;
+  user-select: none;
+}
+
+.settings input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #ffd24a;
+  cursor: pointer;
+}
+
 .diff {
   display: flex;
   align-items: center;

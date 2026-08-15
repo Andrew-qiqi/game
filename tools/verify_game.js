@@ -56,6 +56,7 @@ async function main() {
     r.charSelect = { phase: g.phase };
     document.querySelector(".char-card").click(); // 幸存者（已解锁）
     await wait(200);
+    g.meta.settings.autoAim = false; g.lockTarget = null; // 测试内关闭自动锁敌，保证角度可预期
     r.started = {
       phase: g.phase,
       character: g.character.id,
@@ -166,6 +167,17 @@ async function main() {
     g.mouse.down = false;
     r.fireZone = { fires: g.fireZones.length };
 
+    // 自动锁敌：锁定后角度应追踪目标
+    g.meta.settings.autoAim = true; g.lockTarget = null;
+    g.cam.x = g.player.x - 480; g.cam.y = g.player.y - 300;
+    g.mouse.x = 480; g.mouse.y = 300; g.player.angle = 0;
+    const az = T.spawnEnemyAt(g.player.x + 100, g.player.y + 60, "walker", false);
+    if (az) az.speed = 0;
+    const want = Math.atan2(60, 100);
+    await wait(200);
+    r.autoAim = { locked: g.lockTarget === az, angleDiff: Math.abs(g.player.angle - want) };
+    g.meta.settings.autoAim = false; g.lockTarget = null;
+
     return r;
   });
 
@@ -234,6 +246,8 @@ async function main() {
   if (!summary.perfectDodge || summary.perfectDodge.perfectT <= 0) failed.push("perfect dodge");
   if (!summary.ultimate || summary.ultimate.charge !== 0) failed.push("ultimate");
   if (!summary.fireZone || summary.fireZone.fires < 1) failed.push("rocket fire zone");
+  if (!summary.autoAim || summary.autoAim.locked !== true) failed.push("auto aim lock");
+  if (summary.autoAim.angleDiff > 0.02) failed.push("auto aim tracking");
   if (summary.ui.talentCards !== 8) failed.push("talent cards");
   if (summary.ui.achCards !== 8) failed.push("achievement cards");
   if (summary.ui.charCards !== 5) failed.push("char cards");
