@@ -145,7 +145,7 @@
       totalKills: 0,
       runs: 0,
       victories: 0,
-      settings: { volume: 1, sens: 1, difficulty: "normal", mapId: "city", autoAim: true },
+      settings: { volume: 1, sens: 1, difficulty: "normal", mapId: "city", aimAssist: true },
       selectedChar: "survivor",
     };
   }
@@ -155,6 +155,10 @@
       if (raw) {
         const meta = Object.assign(defaultMeta(), JSON.parse(raw));
         meta.settings = Object.assign(defaultMeta().settings, meta.settings || {});
+        // 旧版本“自动锁敌”设置迁移为新的“辅助瞄准”
+        if (meta.settings.aimAssist === undefined && meta.settings.autoAim !== undefined) {
+          meta.settings.aimAssist = meta.settings.autoAim !== false;
+        }
         return meta;
       }
     } catch (_e) { /* ignore */ }
@@ -194,7 +198,7 @@
     hitMarkerT: 0,
     ultCharge: 0,
     ultReadyFlag: false,
-    lockTarget: null,
+    assistTarget: null,
     mouse: { x: VIEW_W / 2, y: VIEW_H / 2, down: false },
     keys: {},
     cam: { x: 0, y: 0 },
@@ -226,7 +230,7 @@
     orbitPhase: {},
     ammoByWeapon: {},
     xp: 0,
-    xpNeed: 12,
+    xpNeed: 8,
     level: 1,
     runCoins: 0,
     score: 0,
@@ -541,7 +545,7 @@
     game.time = 0;
     game.shakeT = 0; game.shakeAmp = 0; game.hitStopT = 0; game.flashT = 0;
     game.slowT = 0; game.viewKickX = 0; game.viewKickY = 0; game.crosshairBloom = 0; game.hitMarkerT = 0;
-    game.ultCharge = 0; game.ultReadyFlag = false; game.lockTarget = null;
+    game.ultCharge = 0; game.ultReadyFlag = false; game.assistTarget = null;
     game.enemies = []; game.bullets = []; game.projectiles = []; game.autoProjectiles = [];
     game.drones = []; game.mines = []; game.lasers = [];
     game.particles = []; game.floats = []; game.rings = []; game.bolts = []; game.pickups = [];
@@ -550,7 +554,7 @@
     game.aimWeapons = []; game.aimIdx = 0;
     game.weaponLevels = {}; game.evolved = {}; game.passives = {};
     game.autoTimers = {}; game.orbitPhase = {}; game.ammoByWeapon = {};
-    game.xp = 0; game.xpNeed = 12; game.level = 1;
+    game.xp = 0; game.xpNeed = 8; game.level = 1;
     game.runCoins = 0; game.score = 0; game.kills = 0;
     game.combo = 0; game.comboT = 0; game.bossKills = 0; game.evolutions = 0; game.victory = false; game.endless = false;
     game.spawnTimer = 3.0; game.spawnInterval = 1.7; game.bossSpawned = {}; game.bossActive = null;
@@ -575,6 +579,7 @@
       heat: 0,
       altCd: 0,
       perfectT: 0, perfectCd: 0,
+      feverT: 0, feverMul: 1.25,
       ultBuffT: 0, ultBuffFire: 1, ultBuffType: null,
       status: {},
     };
@@ -663,42 +668,25 @@
     return wid ? getWeaponStats(wid) : null;
   }
 
-  /* ---------------- 自动锁敌（元气骑士式辅助瞄准） ---------------- */
-  const AUTO_AIM_RANGE = 620;
-  const AUTO_AIM_KEEP_RANGE = 760;
-  function updateAutoAim(mouseAim, dt) {
-    const p = game.player;
-    if (!game.meta.settings.autoAim) {
-      p.angle = mouseAim;
-      game.lockTarget = null;
-      return;
+  /* ---------------- 辅助瞄准（准星由玩家控制，弹道自动修正） ---------------- */
+  const ASSIST_RANGE = 540;
+  const ASSIST_CONE = 0.20; // 约 11.5°，准星接近敌人才会修正
+  function findAssistTarget(x, y, aimAngle) {
+    if (!game.meta.settings.aimAssist) return null;
+    let best = null, bestScore = Infinity;
+    for (const z of game.enemies) {
+      if (z.hp <= 0) continue;
+      const d2 = dist2(z.x, z.y, x, y);
+      if (d2 > ASSIST_RANGE * ASSIST_RANGE) continue;
+      const ta = Math.atan2(z.y - y, z.x - x);
+      const diff = Math.abs(angleDiff(ta, aimAngle));
+      if (diff > ASSIST_CONE) continue;
+      // 夹角优先，其次距离
+      const score = diff * 520 + Math.sqrt(d2);
+      if (score < bestScore) { bestScore = score; best = z; }
     }
-    // 已有锁定目标且仍存活、未跑远，则保持锁定（避免来回跳目标）
-    let target = game.lockTarget;
-    if (!target || target.hp <= 0 || !game.enemies.includes(target) ||
-        dist2(target.x, target.y, p.x, p.y) > AUTO_AIM_KEEP_RANGE * AUTO_AIM_KEEP_RANGE) {
-      let best = null, bd = Infinity;
-      for (const z of game.enemies) {
-        if (z.hp <= 0) continue;
-        const d = dist2(z.x, z.y, p.x, p.y);
-        // 距离优先，轻微考虑当前准星夹角，避免身后敌人抢锁定
-        const ang = Math.atan2(z.y - p.y, z.x - p.x);
-        const diff = Math.abs(angleDiff(ang, p.angle));
-        const score = Math.sqrt(d) + diff * 240;
-        if (d < AUTO_AIM_RANGE * AUTO_AIM_RANGE && score < bd) { bd = score; best = z; }
-      }
-      target = best;
-      game.lockTarget = best;
-    }
-    if (!target || target.hp <= 0) {
-      game.lockTarget = null;
-      p.angle = mouseAim;
-      return;
-    }
-    const ta = Math.atan2(target.y - p.y, target.x - p.x);
-    const diff = angleDiff(ta, p.angle);
-    const maxTurn = 22 * dt;
-    p.angle += clamp(diff, -maxTurn, maxTurn);
+    game.assistTarget = best;
+    return best;
   }
 
   /* ---------------- 武器/被动获取 ---------------- */
@@ -745,23 +733,55 @@
     const c = game.upgradeChoices[i];
     if (!c || game.phase !== "levelup") return;
     const p = game.player;
+    const q = c.quality || "common";
+    const qBonus = q === "epic" ? 3 : q === "rare" ? 2 : 1;
+
     if (c.type === "weapon") {
       acquireWeapon(c.weapon);
+      const bonus = c.bonus || 0;
+      for (let k = 0; k < bonus; k++) {
+        if (weaponLevel(c.weapon) < byWeapon[c.weapon].maxLevel) game.weaponLevels[c.weapon]++;
+      }
+      msg("获得 " + byWeapon[c.weapon].name + (bonus ? " +" + bonus + " 级！" : "！"), 2.5, qColor(q));
     } else if (c.type === "weaponLevel") {
-      game.weaponLevels[c.weapon] = (game.weaponLevels[c.weapon] || 1) + 1;
+      const amount = Math.min(c.amount || 1, byWeapon[c.weapon].maxLevel - weaponLevel(c.weapon));
+      game.weaponLevels[c.weapon] = weaponLevel(c.weapon) + amount;
       const ws = getWeaponStats(c.weapon);
-      msg(ws.name + " 升级到 Lv." + ws.level, 2);
-      audio.pickup();
+      msg(ws.name + " 升级到 Lv." + ws.level, 2, qColor(q));
     } else if (c.type === "passive") {
       addPassiveLevel(c.passive);
+      const bonus = c.bonus || 0;
+      for (let k = 0; k < bonus; k++) {
+        if ((game.passives[c.passive] || 0) < byPassive[c.passive].max) addPassiveLevel(c.passive);
+      }
     } else if (c.type === "passiveLevel") {
-      addPassiveLevel(c.passive);
+      const amount = Math.min(c.amount || 1, byPassive[c.passive].max - (game.passives[c.passive] || 0));
+      for (let k = 0; k < amount; k++) addPassiveLevel(c.passive);
     } else if (c.type === "evolve") {
       evolveWeapon(c.weapon);
     }
+
+    // 升级亢奋：升级后短暂爆发，让每次选择都立刻变强
+    p.feverT = 4;
+    p.feverMul = 1.25;
+    burstSparks(p.x, p.y, q === "common" ? 22 : q === "rare" ? 34 : 46, qColor(q));
+    game.rings.push({ x: p.x, y: p.y, r: 12, maxR: q === "common" ? 60 : q === "rare" ? 90 : 130, life: 0.5, color: qColor(q), fill: true });
+    shake(q === "common" ? 5 : q === "rare" ? 8 : 12, 0.3);
+    game.flashT = 0.16;
+    game.flashColor = qColor(q);
+    if (q !== "common") {
+      msg(q === "epic" ? "史诗强化！！" : "稀有强化！", 2, qColor(q));
+    }
+    msg("升级亢奋：伤害/射速 +25%，持续 4 秒", 2.2, "#ffd24a");
+    audio.upgradePick(q);
+
     game.upgradeChoices = [];
     $("levelup").classList.add("hidden");
     game.phase = "playing";
+  }
+
+  function qColor(q) {
+    return q === "epic" ? "#ffb15f" : q === "rare" ? "#6fb8ff" : "#ffd24a";
   }
 
   function evolveWeapon(wid) {
@@ -794,8 +814,37 @@
 
   function hasPassive(id) { return (game.passives[id] || 0) > 0; }
 
-  /* ---------------- 升级三选一 ---------------- */
+  /* ---------------- 升级三选一（含稀有度与里程碑保底） ---------------- */
+  function rollQuality() {
+    const r = Math.random();
+    if (r < 0.07) return "epic";
+    if (r < 0.28) return "rare";
+    return "common";
+  }
+
+  function empowerChoice(c) {
+    if (c.type === "evolve") {
+      c.quality = "epic";
+      c.amount = 1;
+      return;
+    }
+    if (!c.quality) c.quality = rollQuality();
+    const q = c.quality;
+    if (c.type === "weaponLevel") {
+      const max = byWeapon[c.weapon].maxLevel - weaponLevel(c.weapon);
+      c.amount = Math.min(q === "epic" ? 3 : q === "rare" ? 2 : 1, max);
+    } else if (c.type === "passiveLevel") {
+      const max = byPassive[c.passive].max - (game.passives[c.passive] || 0);
+      c.amount = Math.min(q === "epic" ? 3 : q === "rare" ? 2 : 1, max);
+    } else if (c.type === "weapon") {
+      c.bonus = q === "epic" ? 2 : q === "rare" ? 1 : 0;
+    } else if (c.type === "passive") {
+      c.bonus = Math.min(q === "epic" ? 2 : q === "rare" ? 1 : 0, byPassive[c.passive].max - 1);
+    }
+  }
+
   function openLevelUp() {
+    const p = game.player;
     game.phase = "levelup";
     const evolvePool = [];
     const elsePool = [];
@@ -829,14 +878,40 @@
     } else {
       picks = shuffle(elsePool).slice(0, 3);
     }
-    // 去重（同类不同对象）
+    picks.forEach(empowerChoice);
+
+    // 每 5 级至少一个稀有，每 10 级至少一个史诗
+    const normalIdx = picks.map((c, i) => c.type === "evolve" ? -1 : i).filter((i) => i >= 0);
+    if (game.level % 5 === 0 && !picks.some((c) => c.quality === "rare" || c.quality === "epic") && normalIdx.length) {
+      const idx = pick(normalIdx);
+      picks[idx].quality = "rare";
+      empowerChoice(picks[idx]);
+    }
+    if (game.level % 10 === 0 && !picks.some((c) => c.quality === "epic") && normalIdx.length) {
+      const idx = pick(normalIdx);
+      picks[idx].quality = "epic";
+      empowerChoice(picks[idx]);
+    }
+
     game.upgradeChoices = picks;
+
+    // 升级演出：闪光、冲击波、震屏、短暂慢动作
+    hitStop(0.08);
+    game.slowT = Math.max(game.slowT, 0.12);
+    shake(10, 0.4);
+    game.flashT = 0.22;
+    game.flashColor = "#ffd24a";
+    game.rings.push({ x: p.x, y: p.y, r: 10, maxR: 160, life: 0.6, color: "#ffd24a", fill: true });
+    burstSparks(p.x, p.y, 30, "#ffd24a");
+    burstStatus(p.x, p.y, 18, "#ffd24a");
+    msg("Lv." + game.level + " 升级！", 2, "#ffd24a");
 
     const box = $("levelup-options");
     box.innerHTML = "";
     picks.forEach((c, i) => {
       const btn = document.createElement("button");
-      btn.className = "opt";
+      btn.className = "opt " + (c.quality || "common");
+      btn.style.animationDelay = (i * 0.08) + "s";
       btn.innerHTML = choiceHTML(c);
       btn.addEventListener("click", () => applyUpgrade(i));
       box.appendChild(btn);
@@ -846,25 +921,39 @@
   }
 
   function choiceHTML(c) {
+    const q = c.quality || "common";
+    const qTag = q === "epic" ? '<span class="tag epic">史诗</span>'
+      : q === "rare" ? '<span class="tag rare">稀有</span>' : "";
+    const cat = c.type === "weapon" ? '<span class="tag weapon">新武器</span>'
+      : c.type === "weaponLevel" ? '<span class="tag weapon">武器升级</span>'
+      : c.type === "passive" ? '<span class="tag passive">新被动</span>'
+      : c.type === "passiveLevel" ? '<span class="tag passive">被动升级</span>'
+      : '<span class="tag evolve">★ 进化</span>';
+
     if (c.type === "weapon") {
       const w = byWeapon[c.weapon];
-      return '<span class="tag weapon">新武器</span><b>' + w.name + "</b><span>" + w.desc + "</span>";
+      const lv = c.bonus ? ' <span class="lv">Lv.1→' + (1 + c.bonus) + "</span>" : "";
+      return qTag + cat + "<b>" + w.name + lv + "</b><span>" + w.desc + "</span>";
     }
     if (c.type === "weaponLevel") {
       const w = getWeaponStats(c.weapon);
-      return '<span class="tag weapon">武器升级</span><b>' + w.name + ' <span class="lv">Lv.' + w.level + "→" + (w.level + 1) + "</span></b><span>" + w.desc + "</span>";
+      const to = Math.min(w.level + (c.amount || 1), w.maxLevel);
+      return qTag + cat + "<b>" + w.name + ' <span class="lv">Lv.' + w.level + "→" + to + "</span></b><span>" + w.desc + "</span>";
     }
     if (c.type === "passive") {
       const p = byPassive[c.passive];
-      return '<span class="tag passive">新被动</span><b>' + p.name + "</b><span>" + p.desc + "</span>";
+      const lv = c.bonus ? ' <span class="lv">Lv.1→' + (1 + c.bonus) + "</span>" : "";
+      return qTag + cat + "<b>" + p.name + lv + "</b><span>" + p.desc + "</span>";
     }
     if (c.type === "passiveLevel") {
       const p = byPassive[c.passive];
-      return '<span class="tag passive">被动升级</span><b>' + p.name + "</b><span>" + p.desc + "</span>";
+      const lvl = game.passives[c.passive] || 0;
+      const to = Math.min(lvl + (c.amount || 1), p.max);
+      return qTag + cat + "<b>" + p.name + ' <span class="lv">Lv.' + lvl + "→" + to + "</span></b><span>" + p.desc + "</span>";
     }
     if (c.type === "evolve") {
       const evo = D.EVOLVED[byWeapon[c.weapon].evolve.into];
-      return '<span class="tag evolve">★ 进化</span><b>' + evo.name + "</b><span>" + evo.desc + "</span>";
+      return qTag + cat + "<b>" + evo.name + "</b><span>" + evo.desc + "</span>";
     }
     return "";
   }
@@ -936,7 +1025,8 @@
     if (best) {
       const seg = { pts: [{ x: z.x, y: z.y }, { x: best.x, y: best.y }], life: 0.16, color: "#6fe3ff" };
       game.bolts.push(seg);
-      hurtEnemy(best, dmg, { element: "electric", status: 0.8, silent: true });
+      // 链式跳电只传递伤害，不再对下一目标重新挂电，避免递归引爆
+      hurtEnemy(best, dmg, { silent: true, noStatus: true });
       chainLightning(best, dmg * 0.7, depth + 1, maxDepth);
     }
   }
@@ -1009,6 +1099,7 @@
     const s = stats();
     let d = dmg * (opts.noScale ? 1 : s.dmgMul) * (opts.mechMul || 1);
     if (p && p.perfectT > 0) d *= 1.5;
+    if (p && p.feverT > 0) d *= (p.feverMul || 1);
     let crit = false;
     // 暴击判定
     if (!opts.dot) {
@@ -1284,9 +1375,21 @@
     const speed = over.speed || w.speed;
     const pierce = (w.pierce || 1) + (game.passives.pierce || 0) + (over.pierce || 0);
     const tracer = (w.feel && w.feel.tracer) || DEFAULT_GUN_FEEL.tracer;
+    // 辅助瞄准：准星仍由玩家控制，只在射击瞬间把弹道向最近目标修正
+    let dir = a, home = null;
+    if (game.meta.settings.aimAssist && over.assist !== false) {
+      const target = findAssistTarget(x, y, a);
+      if (target) {
+        const ta = Math.atan2(target.y - y, target.x - x);
+        const diff = angleDiff(ta, a);
+        dir = a + diff * 0.88;
+        home = target;
+      }
+    }
     const b = {
       x, y, px: x, py: y,
-      vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+      vx: Math.cos(dir) * speed, vy: Math.sin(dir) * speed,
+      home, homeT: home ? 0.28 : 0,
       life: over.life || 0.8,
       dmg: over.dmg !== undefined ? over.dmg : dmg * (over.dmgMul || 1),
       pierce, hit: new Set(),
@@ -1386,7 +1489,8 @@
       const a = baseA + rand(-(w.spread + bloomSpread), w.spread + bloomSpread);
       spawnPlayerBullet(sx, sy, a, w, w.dmg, { trail: feel.tracer.trail });
     }
-    p.fireT = w.fireRate / (s.fireMul * overMul * heatMul);
+    const feverFire = p.feverT > 0 ? (p.feverMul || 1) : 1;
+    p.fireT = w.fireRate / (s.fireMul * overMul * heatMul * feverFire);
     p.ammo--;
     game.ammoByWeapon[w.id] = p.ammo;
     muzzleFX(sx, sy, baseA, w, 1);
@@ -1794,7 +1898,7 @@
       dmg: tdef.dmg * diff.dmgMul * (elite ? elite.dmgMul : 1),
       scale: tdef.scale * (elite ? elite.scaleMul : 1),
       score: tdef.score * (elite ? 3 : 1),
-      xpVal: (elite ? 4 : 1) * Math.max(1, Math.round(tdef.score / 12)),
+      xpVal: Math.max(2, Math.round(tdef.score / 5)) * (elite ? 2 : 1),
       variant: tdef.variant,
       tint: tdef.tint || null,
       r: 14 * tdef.scale * (elite ? elite.scaleMul : 1),
@@ -1999,6 +2103,18 @@
   function updateBullets(dt) {
     const p = game.player;
     for (const b of game.bullets) {
+      // 辅助瞄准的轻微弹道追踪
+      if (b.homeT > 0 && b.home && b.home.hp > 0) {
+        b.homeT -= dt;
+        const ta = Math.atan2(b.home.y - b.y, b.home.x - b.x);
+        const cur = Math.atan2(b.vy, b.vx);
+        const diff = angleDiff(ta, cur);
+        const turn = clamp(diff, -7 * dt, 7 * dt);
+        const spd = Math.hypot(b.vx, b.vy);
+        const na = cur + turn;
+        b.vx = Math.cos(na) * spd;
+        b.vy = Math.sin(na) * spd;
+      }
       b.px = b.x; b.py = b.y;
       b.x += b.vx * dt; b.y += b.vy * dt;
       b.life -= dt;
@@ -2250,13 +2366,12 @@
       if (d < bar.r + 14 && d > 0) { p.x = bar.x + dx / d * (bar.r + 14); p.y = bar.y + dy / d * (bar.r + 14); }
     }
 
-    // 瞄准角：关闭自动锁敌时跟随鼠标；开启后锁定时持续追踪目标
-    const mouseAim = Math.atan2((game.cam.y + game.mouse.y) - p.y, (game.cam.x + game.mouse.x) - p.x);
-    updateAutoAim(mouseAim, dt);
+    // 瞄准角：始终跟随玩家准星；辅助瞄准只在射击时修正弹道
+    p.angle = Math.atan2((game.cam.y + game.mouse.y) - p.y, (game.cam.x + game.mouse.x) - p.x);
 
     // 计时器
     p.fireT -= dt; p.dashT -= dt; p.dashCd -= dt; p.grenadeCd -= dt; p.hitT -= dt;
-    p.altCd -= dt; p.perfectT -= dt; p.perfectCd -= dt;
+    p.altCd -= dt; p.perfectT -= dt; p.perfectCd -= dt; p.feverT -= dt;
     if (p.ultBuffT > 0) {
       p.ultBuffT -= dt;
       if (p.ultBuffT <= 0) { p.ultBuffT = 0; p.ultBuffType = null; p.ultBuffFire = 1; }
@@ -2317,7 +2432,7 @@
     if (game.phase === "playing" && game.xp >= game.xpNeed) {
       game.xp -= game.xpNeed;
       game.level++;
-      game.xpNeed = Math.floor(12 + (game.level - 1) * 8);
+      game.xpNeed = Math.floor(8 + (game.level - 1) * 6 + Math.max(0, game.level - 10) * 2);
       openLevelUp();
     }
 
@@ -2415,7 +2530,6 @@
     drawFireZones();
     drawMines();
     drawEnemies();
-    drawLockIndicator();
     drawDrones();
     drawAutoProjectiles();
     drawPlayer();
@@ -2449,12 +2563,7 @@
 
   function drawCrosshair() {
     if (game.phase !== "playing") return;
-    let x = game.mouse.x, y = game.mouse.y;
-    // 自动锁敌时，准星吸附到锁定目标
-    if (game.lockTarget && game.lockTarget.hp > 0) {
-      x = game.lockTarget.x - game.cam.x - game.viewKickX;
-      y = game.lockTarget.y - game.cam.y - game.viewKickY;
-    }
+    const x = game.mouse.x, y = game.mouse.y;
     const bloom = 4 + game.crosshairBloom * 26;
     const w = curAimWeapon();
     const color = w && w.feel && w.feel.tracer ? w.feel.tracer.color : "#ffe9a0";
@@ -2688,28 +2797,6 @@
         ctx.restore();
       }
     }
-  }
-
-  function drawLockIndicator() {
-    const z = game.lockTarget;
-    if (!z || z.hp <= 0 || !game.meta.settings.autoAim) return;
-    const r = z.r + 10;
-    const t = game.time * 6;
-    ctx.save();
-    ctx.strokeStyle = "#ff5f5f";
-    ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.85 + Math.sin(t * 1.7) * 0.15;
-    for (let i = 0; i < 4; i++) {
-      const a = t + i * Math.PI / 2;
-      const x = z.x + Math.cos(a) * r;
-      const y = z.y + Math.sin(a) * r;
-      const ta = a + Math.PI / 2;
-      ctx.beginPath();
-      ctx.moveTo(x - Math.cos(ta) * 7, y - Math.sin(ta) * 7);
-      ctx.lineTo(x + Math.cos(ta) * 7, y + Math.sin(ta) * 7);
-      ctx.stroke();
-    }
-    ctx.restore();
   }
 
 
@@ -3325,6 +3412,13 @@
       ctx.font = "bold 13px 'Microsoft YaHei', sans-serif";
       ctx.fillText("完美闪避 · 伤害+50% · " + p.perfectT.toFixed(1) + "s", VIEW_W / 2, 90);
     }
+    // 升级亢奋状态
+    if (p.feverT > 0) {
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffd24a";
+      ctx.font = "bold 13px 'Microsoft YaHei', sans-serif";
+      ctx.fillText("升级亢奋 · 伤害/射速 +25% · " + p.feverT.toFixed(1) + "s", VIEW_W / 2, 108);
+    }
 
     // 小地图（右上）
     drawMinimap();
@@ -3510,12 +3604,12 @@
       saveMeta();
     });
 
-    // 自动锁敌
-    const autoaim = $("autoaim-check");
-    autoaim.checked = game.meta.settings.autoAim !== false;
-    autoaim.addEventListener("change", () => {
-      game.meta.settings.autoAim = autoaim.checked;
-      if (!autoaim.checked) game.lockTarget = null;
+    // 辅助瞄准：准星保持手动，弹道在射击时自动修正
+    const aimassist = $("aimassist-check");
+    aimassist.checked = game.meta.settings.aimAssist !== false;
+    aimassist.addEventListener("change", () => {
+      game.meta.settings.aimAssist = aimassist.checked;
+      if (!aimassist.checked) game.assistTarget = null;
       saveMeta();
     });
 

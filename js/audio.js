@@ -311,6 +311,19 @@ class GameAudio {
     this.osc("sine", 1040, 1240, 0.16, 0.18, 0.18);
   }
 
+  upgradePick(quality) {
+    if (quality === "epic") {
+      this.osc("sawtooth", 220, 880, 0.28, 0.2);
+      this.osc("square", 880, 1760, 0.22, 0.12, 0.06);
+      this.osc("sine", 1320, 2640, 0.3, 0.14, 0.12);
+    } else if (quality === "rare") {
+      this.osc("triangle", 660, 1320, 0.22, 0.16);
+      this.osc("sine", 990, 1980, 0.24, 0.12, 0.08);
+    } else {
+      this.pickup();
+    }
+  }
+
   coin() {
     this.osc("square", 1200, 1200, 0.04, 0.12);
     this.osc("square", 1800, 1800, 0.06, 0.1, 0.04);
