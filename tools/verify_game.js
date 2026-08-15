@@ -14,6 +14,8 @@ const path = require("path");
 
 const MODULES = [
   process.env.PLAYWRIGHT_CORE_PATH,
+  "playwright",
+  "playwright-core",
   "C:/Users/18508/AppData/Local/npm-cache/_npx/31e32ef8478fbf80/node_modules/playwright",
 ].filter(Boolean);
 
@@ -28,7 +30,9 @@ const OUT = path.join(__dirname, "..", "output", "playwright");
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
-  const browser = await pw.chromium.launch({ headless: true });
+  const launchOptions = { headless: true };
+  if (process.env.PLAYWRIGHT_EXECUTABLE_PATH) launchOptions.executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+  const browser = await pw.chromium.launch(launchOptions);
   const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
   const errors = [];
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -121,6 +125,47 @@ async function main() {
     await wait(250);
     r.newWeapons = { mines: g.mines.length, drones: g.drones.length, lasers: g.lasers.length };
 
+    // 枪械手感/副开火：切到冲锋枪并右键
+    T.acquireWeapon("smg");
+    g.aimIdx = g.aimWeapons.indexOf("smg");
+    g.player.reloadT = 0; g.player.altCd = 0; g.player.fireT = 0;
+    g.player.ammo = 50; g.player.maxAmmo = 50;
+    g.player.angle = 0;
+    T.spawnEnemyAt(g.player.x + 80, g.player.y, "walker", false);
+    T.useAltFire();
+    await wait(80);
+    r.altFire = {
+      altCd: g.player.altCd,
+      ammo: g.player.ammo,
+      heat: g.player.heat,
+      bullets: g.bullets.length,
+    };
+
+    // 完美闪避
+    g.player.perfectCd = 0; g.player.perfectT = 0;
+    T.triggerPerfectDodge();
+    r.perfectDodge = { perfectT: g.player.perfectT, slowT: g.slowT };
+
+    // 角色爆发技能
+    g.ultCharge = 100; g.ultReadyFlag = false;
+    T.useUltimate();
+    await wait(80);
+    r.ultimate = { charge: g.ultCharge, flashes: g.flashes.length, rings: g.rings.length };
+
+    // 火箭筒焦土机制
+    T.acquireWeapon("rocket");
+    g.aimIdx = g.aimWeapons.indexOf("rocket");
+    g.player.reloadT = 0; g.player.fireT = 0;
+    g.player.ammo = 10; g.player.maxAmmo = 10;
+    g.cam.x = g.player.x - 480; g.cam.y = g.player.y - 300;
+    g.mouse.x = 480; g.mouse.y = 300; g.player.angle = 0;
+    const rz = T.spawnEnemyAt(g.player.x + 80, g.player.y, "walker", false);
+    if (rz) rz.hp = rz.maxHp;
+    g.mouse.down = true;
+    await wait(500);
+    g.mouse.down = false;
+    r.fireZone = { fires: g.fireZones.length };
+
     return r;
   });
 
@@ -184,6 +229,11 @@ async function main() {
   if (summary.newWeapons.mines < 1) failed.push("mines");
   if (summary.newWeapons.drones < 1) failed.push("drones");
   if (summary.newWeapons.lasers < 1) failed.push("lasers");
+  if (!summary.altFire || summary.altFire.altCd <= 0) failed.push("alt fire");
+  if (summary.altFire.ammo >= 50) failed.push("alt fire ammo cost");
+  if (!summary.perfectDodge || summary.perfectDodge.perfectT <= 0) failed.push("perfect dodge");
+  if (!summary.ultimate || summary.ultimate.charge !== 0) failed.push("ultimate");
+  if (!summary.fireZone || summary.fireZone.fires < 1) failed.push("rocket fire zone");
   if (summary.ui.talentCards !== 8) failed.push("talent cards");
   if (summary.ui.achCards !== 8) failed.push("achievement cards");
   if (summary.ui.charCards !== 5) failed.push("char cards");

@@ -502,6 +502,15 @@ kbd {
   letter-spacing: 1px;
 }
 
+.weapon-card .tag.mech {
+  color: #ffd24a;
+  line-height: 1.4;
+}
+
+.weapon-card .tag.alt {
+  color: #9fe3ff;
+}
+
 .weapon-card .row {
   display: flex;
   align-items: center;

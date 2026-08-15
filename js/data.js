@@ -21,6 +21,118 @@ window.DATA = (function () {
     "ice+poison":    { name: "结晶", color: "#d8ffe8", dmg: 75, freeze: true },
   };
 
+  /* ---------------- 枪械手感档案 ---------------- */
+  /* 每把枪的弹道、枪口、抛壳、后坐力与音色，全部数据驱动 */
+  const GUN_FEEL = {
+    pistol: {
+      tracer: { color: "#ffe08a", core: "#fffdf0", width: 2.2, glow: 6, trail: 0.5 },
+      muzzle: { size: 10, color: "#ffd76a" },
+      shell: { eject: true, rate: 1 },
+      recoil: { kick: 2.4, cam: 1.0, bloom: 0.13, shake: 2.5 },
+      audio: "pistol",
+    },
+    smg: {
+      tracer: { color: "#ffca5f", core: "#fff6d8", width: 1.6, glow: 4, trail: 0.4 },
+      muzzle: { size: 8, color: "#ffb347" },
+      shell: { eject: true, rate: 0.85 },
+      recoil: { kick: 1.1, cam: 0.5, bloom: 0.22, shake: 1.5 },
+      audio: "smg",
+    },
+    shotgun: {
+      tracer: { color: "#ffb35f", core: "#fff1cf", width: 2.6, glow: 8, trail: 0.3 },
+      muzzle: { size: 15, color: "#ff9a3d" },
+      shell: { eject: true, rate: 0.45 },
+      recoil: { kick: 7, cam: 3.2, bloom: 0.34, shake: 5.5 },
+      audio: "shotgun",
+    },
+    rifle: {
+      tracer: { color: "#8fdcff", core: "#eafcff", width: 3, glow: 10, trail: 0.65 },
+      muzzle: { size: 12, color: "#bfefff" },
+      shell: { eject: true, rate: 1 },
+      recoil: { kick: 4.4, cam: 2.0, bloom: 0.17, shake: 3.8 },
+      audio: "rifle",
+    },
+    rocket: {
+      tracer: { color: "#ff8a4a", core: "#ffe0b0", width: 4.5, glow: 13, trail: 1.0 },
+      muzzle: { size: 17, color: "#ffb15f" },
+      shell: { eject: false, rate: 0 },
+      recoil: { kick: 8, cam: 4.0, bloom: 0.2, shake: 7 },
+      audio: "rocket",
+    },
+    gatling: {
+      tracer: { color: "#ffe08a", core: "#fffdf0", width: 1.8, glow: 5, trail: 0.4 },
+      muzzle: { size: 9, color: "#ffd76a" },
+      shell: { eject: true, rate: 0.7 },
+      recoil: { kick: 1.4, cam: 0.8, bloom: 0.3, shake: 2 },
+      audio: "gatling",
+    },
+    uzi: {
+      tracer: { color: "#ffca5f", core: "#fff6d8", width: 1.5, glow: 4, trail: 0.35 },
+      muzzle: { size: 8, color: "#ffb347" },
+      shell: { eject: true, rate: 0.7 },
+      recoil: { kick: 1.0, cam: 0.5, bloom: 0.3, shake: 1.4 },
+      audio: "gatling",
+    },
+    dragon: {
+      tracer: { color: "#ff7a1a", core: "#ffe9b0", width: 3, glow: 10, trail: 0.5 },
+      muzzle: { size: 16, color: "#ff5f1a" },
+      shell: { eject: true, rate: 0.4 },
+      recoil: { kick: 7.5, cam: 3.4, bloom: 0.32, shake: 5.5 },
+      audio: "shotgun",
+    },
+    sniper: {
+      tracer: { color: "#bffcff", core: "#ffffff", width: 3.4, glow: 12, trail: 0.8 },
+      muzzle: { size: 14, color: "#dffaff" },
+      shell: { eject: true, rate: 1 },
+      recoil: { kick: 9, cam: 4.2, bloom: 0.1, shake: 6 },
+      audio: "rifle",
+    },
+    nuke: {
+      tracer: { color: "#ffb15f", core: "#fff2c0", width: 6, glow: 18, trail: 1.2 },
+      muzzle: { size: 22, color: "#ffd24a" },
+      shell: { eject: false, rate: 0 },
+      recoil: { kick: 12, cam: 6, bloom: 0.22, shake: 10 },
+      audio: "rocket",
+    },
+  };
+
+  /* ---------------- 手动武器专属机制 ---------------- */
+  const WEAPON_MECHANICS = {
+    pistol:  { name: "处决", desc: "对生命低于 60% 的敌人暴击率 +35%" },
+    smg:     { name: "热枪", desc: "持续开火射速最高 +60%" },
+    shotgun: { name: "贴脸", desc: "近距离伤害最高 +75%" },
+    rifle:   { name: "贯穿", desc: "每穿透一个敌人伤害 +12%" },
+    rocket:  { name: "焦土", desc: "爆炸后留下燃烧区域" },
+    gatling: { name: "风暴", desc: "持续开火射速不断提升" },
+    uzi:     { name: "弹幕", desc: "双持弹道倾泻火力" },
+    dragon:  { name: "龙息", desc: "烈焰弹丸点燃并击退" },
+    sniper:  { name: "必杀", desc: "高暴击 + 深度贯穿" },
+    nuke:    { name: "焦土", desc: "爆炸留下巨大燃烧区域" },
+  };
+
+  /* ---------------- 副开火 ---------------- */
+  const ALT_FIRES = {
+    pistol:  { name: "速射三连", cost: 3, cd: 1.2, desc: "快速倾泻三发子弹" },
+    smg:     { name: "弹幕倾泻", cost: 7, cd: 2.4, desc: "一次射出七发弹幕" },
+    shotgun: { name: "震爆冲击", cost: 2, cd: 3.5, desc: "近身锥形冲击波，强力击退" },
+    rifle:   { name: "贯穿重击", cost: 3, cd: 3.2, desc: "发射一枚高伤贯穿弹" },
+    rocket:  { name: "追踪飞弹", cost: 2, cd: 4.5, desc: "发射自动追踪目标的飞弹" },
+    gatling: { name: "弹幕压制", cost: 10, cd: 2.8, desc: "倾泻十发高速弹幕" },
+    uzi:     { name: "火力全开", cost: 12, cd: 3.2, desc: "双持齐射十四发弹幕" },
+    dragon:  { name: "龙息爆破", cost: 3, cd: 3.2, desc: "锥形火焰冲击并点燃敌人" },
+    sniper:  { name: "致命贯穿", cost: 4, cd: 4.5, desc: "发射超高伤必杀贯穿弹" },
+    nuke:    { name: "微型核弹", cost: 3, cd: 6.5, desc: "发射自动追踪的核弹头" },
+  };
+
+  /* ---------------- 角色爆发技能 ---------------- */
+  const ULTIMATES = {
+    survivor:  { name: "生存震荡", desc: "全屏冲击波，重创并击退所有敌人", type: "shockwave" },
+    commando:  { name: "弹幕时间", desc: "6 秒内射速 +60%", type: "overdrive" },
+    demo:      { name: "集束轰炸", desc: "召唤连环爆炸覆盖周围区域", type: "airstrike" },
+    arcanist:  { name: "元素风暴", desc: "对所有敌人施加随机元素并触发反应", type: "elementstorm" },
+    juggernaut:{ name: "钢铁壁垒", desc: "6 秒内受到伤害 -70%，近战反伤", type: "bastion" },
+  };
+
   /* ---------------- 武器 ---------------- */
   /* type: aim(手动瞄准, 消耗弹匣) / auto(自动环绕/自动开火) */
   /* level 成长用 levelMul 线性 + (level-1)*levelStep */
@@ -283,6 +395,7 @@ window.DATA = (function () {
 
   return {
     ELEMENTS, REACTIONS, WEAPONS, EVOLVED, PASSIVES, CHARACTERS, ENEMIES, ELITES, BOSSES, MAPS, TALENTS, ACHIEVEMENTS, DIFFS,
+    GUN_FEEL, WEAPON_MECHANICS, ALT_FIRES, ULTIMATES,
     byId: (list) => {
       const m = {};
       for (const x of list) m[x.id] = x;

@@ -134,13 +134,115 @@ class GameAudio {
   }
 
   shoot() {
-    this.noise(0.07, 0.5, "highpass", 1500);
-    this.osc("square", 1500, 240, 0.06, 0.1);
+    this.gun("pistol");
+  }
+
+  /* 每把枪独立的合成音色：用噪声频段 + 音头 + 低频体感区分 */
+  gun(kind) {
+    switch (kind) {
+      case "pistol":
+        this.noise(0.06, 0.42, "highpass", 2100);
+        this.osc("square", 1700, 260, 0.05, 0.11);
+        this.osc("sine", 220, 80, 0.05, 0.12);
+        break;
+      case "smg":
+        this.noise(0.045, 0.3, "highpass", 1300);
+        this.osc("square", 1100 + Math.random() * 250, 220, 0.04, 0.08);
+        break;
+      case "gatling":
+        this.noise(0.035, 0.28, "highpass", 1100);
+        this.osc("square", 900 + Math.random() * 200, 190, 0.035, 0.07);
+        break;
+      case "shotgun":
+        this.shotgun();
+        break;
+      case "rifle":
+        this.noise(0.07, 0.5, "highpass", 3200);
+        this.osc("sawtooth", 2600, 200, 0.06, 0.12);
+        this.osc("sine", 170, 60, 0.07, 0.16);
+        break;
+      case "rocket":
+        this.noise(0.22, 0.32, "bandpass", 460);
+        this.osc("sine", 130, 48, 0.22, 0.2);
+        this.osc("square", 320, 90, 0.08, 0.1, 0.08);
+        break;
+      case "laser":
+        this.osc("sawtooth", 1500, 300, 0.06, 0.1);
+        this.noise(0.04, 0.2, "highpass", 2400);
+        break;
+      default:
+        this.shoot();
+    }
   }
 
   shotgun() {
     this.noise(0.24, 0.6, "lowpass", 1000);
     this.osc("square", 420, 110, 0.18, 0.16);
+    this.osc("sine", 110, 50, 0.14, 0.22);
+  }
+
+  altFire(kind) {
+    switch (kind) {
+      case "pistol":
+        this.gun("pistol"); this.gun("pistol"); break;
+      case "smg":
+        for (let i = 0; i < 4; i++) this.gun("smg"); break;
+      case "shotgun":
+        this.noise(0.4, 0.7, "lowpass", 700);
+        this.osc("sine", 90, 34, 0.3, 0.3);
+        break;
+      case "rifle":
+        this.noise(0.16, 0.6, "highpass", 3000);
+        this.osc("sawtooth", 3200, 140, 0.12, 0.16);
+        this.osc("sine", 140, 40, 0.14, 0.24);
+        break;
+      case "rocket":
+        this.noise(0.3, 0.34, "bandpass", 500);
+        this.osc("sine", 170, 60, 0.26, 0.2);
+        break;
+      default:
+        this.gun(kind);
+    }
+  }
+
+  perfectDodge() {
+    this.noise(0.2, 0.35, "bandpass", 2600);
+    this.osc("sine", 700, 1500, 0.18, 0.18);
+    this.osc("sine", 1400, 2200, 0.14, 0.12, 0.08);
+  }
+
+  ultReady() {
+    this.osc("triangle", 660, 660, 0.09, 0.2);
+    this.osc("triangle", 880, 880, 0.1, 0.2, 0.1);
+    this.osc("triangle", 1320, 1320, 0.16, 0.22, 0.2);
+  }
+
+  ultimate(kind) {
+    switch (kind) {
+      case "shockwave":
+        this.noise(0.7, 0.7, "lowpass", 1400);
+        this.osc("sine", 160, 28, 0.6, 0.35);
+        break;
+      case "overdrive":
+        this.osc("sawtooth", 220, 660, 0.4, 0.24);
+        this.osc("square", 880, 1760, 0.3, 0.14, 0.12);
+        break;
+      case "airstrike":
+        this.noise(0.5, 0.5, "lowpass", 500);
+        this.osc("sawtooth", 120, 40, 0.5, 0.3);
+        break;
+      case "elementstorm":
+        this.osc("sine", 520, 1040, 0.4, 0.22);
+        this.osc("sine", 780, 1560, 0.4, 0.2, 0.12);
+        this.noise(0.3, 0.3, "bandpass", 1600);
+        break;
+      case "bastion":
+        this.noise(0.3, 0.4, "lowpass", 300);
+        this.osc("triangle", 110, 55, 0.5, 0.3);
+        break;
+      default:
+        this.ultReady();
+    }
   }
 
   spit() {
